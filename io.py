@@ -77,7 +77,7 @@ def copy_to_memmap(
 
 def load_memmap(
     params: Params
-    readonly: True
+    readonly=True
     ) -> np.memmap:
 
     mode = 'r' if readonly else 'r+'

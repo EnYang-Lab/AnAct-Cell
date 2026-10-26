@@ -1,5 +1,6 @@
 import h5py
 
+import skimage as ski
 import tifffile as tf
 import mathplotlib as mpl
 import multiprocessing as mp
@@ -8,8 +9,11 @@ import mathplotlib.pyplot as plt
 from tqdm import tqdm
 from pathlib import Path
 from functools import partial
-from .utils import read_file, read_dims
+
+from .io import load_memmap, copy_to_memmap 
+from .utils import read_file, read_dims, format_log
 from .params import Params, params
+from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE
 
 
 def scan_intensities(
@@ -84,10 +88,10 @@ def graph_distributions(
 
         plt.suptitle('Rasterized Intensity Heatmap of Pixel Intensities Across Frames')
         plt.tight_layout()
-        plt.savefig(params.ouput_dir / 'rasterized_intensity_heatmap.png', dpi=600)
+        plt.savefig(params.ouput_dir / RASTERIZED_HEATMAP_FILE, dpi=600)
     return
 
-def find_threshold(
+def find_clip_threshold(
     params: Params = params,
     ) -> float:
 
@@ -109,7 +113,7 @@ def find_threshold(
     with cntx.Pool(processes=params.n_workers) as pool:
         for batch in tqdm(
             pool.imap_unordered(pfxn, [batches[b] for b in range(Lb)]),
-            desc='Scanning frames',
+            desc=format_log('Scanning frames'),
             total=Lb
         ):
             distributions.extend(batch)
@@ -117,16 +121,72 @@ def find_threshold(
 
     log.info('Building intensity distribution graph', Lt)
     graph_distributions(distributions, params)
-    log.info('Rasterized intensity heatmap saved to %s. Check before selecting multiplier')
+    log.info('Rasterized intensity heatmap saved to %s. Check before selecting multiplier', params.out_dir / RASTERIZED_HEATMAP_FILE)
 
     threshold = safe_input('Select a number of standard deviations to remove: ', float)
     log.info('User selected %.3f standard deviations as threshold', threshold)
     return threshold
 
-def remove_background(
+def clip_background(
     threshold: float,
     params: Params
     ) -> None:
 
+    if not (params.temp_dir / params.temp_file).exists():
+        copy_to_memmap(params)
+    mem = load_memmap(params, readonly=False)
 
+    for t in tqdm(range(params.shape.Lt), desc=format_log('Clipping background per frame')):
+        frame = mem[t,:,:,:]
+        mem[t,:,:,:] = np.clip(frame, frame.mean() + (frame.std() * threshold), None)
+    del mem
     return
+
+def get_ref_img(
+    params: Params
+    ) -> np.ndarray:
+
+    if isinstance(params.ref_img, np.ndarray) and params.skip_completed:
+        return params.ref_img
+
+    if not (params.temp_dir / params.temp_file).exists():
+        copy_to_memmap(params)
+    mem = load_memmap(params, readonly=False)
+
+    log.info('Creating mean image')
+    ref_img = np.mean(mem[:], axis=0).astype(np.float32)
+    return ref_img
+
+def find_mask_index(
+    params: Params
+    ) -> float:
+
+    ref_img = get_ref_img(params)
+
+    log.info('Building array of potential masks')
+    Lt, Lz, Ly, Lx = params.shape.unpack()
+    masks = np.empty((100, Lz, Ly, Lx), np.uint8)
+
+    step = ref_img.std()
+    for i in range(100):
+        threshold = ref_img.min() + (i * 0.1 * step)
+        mask = (ref_img >= threshold)
+        mask = ski.morphology.remove_small_objects(mask, max_size=params.min_size - 1)
+        masks[i,:,:,:] = mask
+    tf.imwrite(params.out_dir / POTENTIAL_MASKS_FILE, masks*255, **TIF4D)
+    log.info('Potential masks array saved to %s. Check before selecting a mask', POTENTIAL_MASKS_FILE)
+
+    mask_indx = safe_input('Select the mask by index (starting from 0): ', int)
+    log.info('User selected %s mask index of %s as threshold', mask_indx)
+    return mask_indx
+
+def mask_background(
+    mask_indx: int,
+    params: Params
+    ) -> None
+
+    ref_img = get_ref_img(params)
+    threshold = ref_img.min() + (mask_indx * 0.1 * ref_img.std())
+    mask = (ref_img >= threshold)
+    tf.imwrite(params.out_dir / SELECTED_MASK_FILE, mask.astype(np.uint8)*255, **TIF3D)
+    return 

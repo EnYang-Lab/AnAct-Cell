@@ -33,7 +33,7 @@ class Params:
     b_size:    int
     n_workers: int
 
-    skip_conversion:   bool
+    skip_completed:    bool
     skip_registration: bool
 
     steps:      list[int]
@@ -41,13 +41,15 @@ class Params:
     mask_step:  float
 
     min_size: int
-    roi_mask: np.array(dtype=bool)
+    roi_mask: np.ndarray
+
+    ref_img: np.ndarray | None
 
 params = Params(
     input_dir  = DEFAULT_PATH,
     output_dir = DEFAULT_PATH,
     temp_dir   = DEFAULT_PATH,
-    temp_file  = 'raw_movie.dat',
+    temp_file  = '__raw_movie.dat',
 
     filetype   = EXTS.H5,
     data_key   = 'data',
@@ -60,13 +62,11 @@ params = Params(
     b_size    = 1000,
     n_workers = 8,
 
-    skip_conversion   = True,
+    skip_completed    = True,
     skip_registration = False,
-    skip_save_tiffs   = False,
 
     steps      = [10000, 2500, 1000, 500, 250, 100],
     thresholds = [1, 2, 3],
-    mask_step  = 0.25,
 
     min_size = 5,
     roi_mask = np.array([
@@ -75,5 +75,7 @@ params = Params(
         [1, 1, 1, 1, 1],
         [1, 1, 1, 1, 1],
         [0, 1, 1, 1, 0]
-    ])
+    ]),
+    
+    ref_img = None
 )
