@@ -9,7 +9,7 @@ from tqdm import tqdm
 from pathlib import Path
 from functools import partial
 from .utils import read_file, read_dims
-from .params import Params, params, H5, HDF5, TIF, NPY
+from .params import Params, params
 
 
 def scan_intensities(

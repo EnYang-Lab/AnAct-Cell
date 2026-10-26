@@ -7,61 +7,10 @@ import tifffile as tf
 from pathlib import Path
 from typing import TypeVar
 from datetime import datetime
-from .params import H5, HDF5, TIF, NPY
 
 
 log = logging.getLogger(__name__)
 T = TypeVar('T')
-
-def read_h5(
-    filepath: Path,
-    data_key: str
-    ) -> np.ndarray:
-
-    with h5py.File(filepath, 'r') as file:
-        data = file[data_key][:]
-    return np.array(data)
-
-def read_tif(
-    filepath: Path
-    ) -> np.ndarray:
-
-    data = tf.imread(filepath)
-    return np.array(data)
-
-def read_npy(
-    filepath: Path
-    ) -> np.ndarray:
-
-    data = np.load(filepath)
-    return data
-    
-def read_file(
-    filepath: Path,
-    ) -> np.ndarray
-
-    if filepath.suffix in [H5, HDF5]:
-        return read_h5(filepath, params.data_key)
-    if filepath.suffix == TIF:
-        return read_tif(filepath)
-    if filepath.suffix == NPY:
-        return read_npy(filepath)
-
-    log.error('No file data found in %s', str(filepath))
-    raise FileNotFoundError
-
-def read_dims(
-    filepath: Path,
-    ) -> tuple:
-
-    shape = read_file(filepath)
-    if len(shape) == 3:
-        return shape
-    if len(shape) == 2:
-        return 1, *shape
-    
-    log.error('Invalid data shape found in %s: %s', str(filepath), shape)
-    raise ValueError
 
 def norm_uint16(
     arr: np.ndarray

@@ -7,7 +7,7 @@ import tifffile as tf
 
 from pathlib import Path
 from .params import Params, params
-from .denoise import denoise
+from .preprocessing import denoise
 #from .masking import 
 from .register import register
 from dataclasses import dataclass
@@ -57,7 +57,8 @@ def run_pipeline(
     opts = s2p.run_s2p.default_opts()
     opts.update(s2p_opts)
 
-    denoise(params)
+    if params.:
+        denoise(params)
     register(params, opts)
 
     return

@@ -1,33 +1,41 @@
 import numpy as np
 
 from pathlib import Path
+from .constants import EXTS, LABELS, DTYPES, MICROSCOPES
 from dataclasses import dataclass
 
 
-DEFAULT_PATH = Path('/tmp/topseg/default')
-H5   = '.h5'
-HDF5 = '.hdf5'
-TIF  = '.tif'
-NPY  = '.npy'
-DEFAULT_KEY = 'data'
+DEFAULT_PATH = Path('/tmp/anact-cell')
 
+@dataclass
+class Shape:
+    Lt: int
+    Lz: int
+    Ly: int
+    Lx: int
+
+    def unpack(self):
+        return self.Lt, self.Lz, self.Ly, self.Lx
 
 @dataclass
 class Params:
-    input_dir:  Path
-    output_dir: Path
-    temp_dir:   Path
+    input_dir:  Path | str
+    output_dir: Path | str
+    temp_dir:   Path | str
+    temp_file:  str
+
     filetype:   str
     data_key:   str
+    data_dtype: str
+    data_shape: Shape
+    microscope: str
 
-    client:    str
+    b_size:    int
     n_workers: int
 
     skip_conversion:   bool
     skip_registration: bool
-    use_memmap:        bool
 
-    b_size:     int
     steps:      list[int]
     thresholds: list[float]
     mask_step:  float
@@ -35,18 +43,24 @@ class Params:
     min_size: int
     roi_mask: np.array(dtype=bool)
 
-
 params = Params(
     input_dir  = DEFAULT_PATH,
     output_dir = DEFAULT_PATH,
     temp_dir   = DEFAULT_PATH,
-    filetype   = H5,
-    data_key   = DEFAULT_KEY,
+    temp_file  = 'raw_movie.dat',
 
-    client    = '',
+    filetype   = EXTS.H5,
+    data_key   = 'data',
+    data_dtype = DTYPES.UINT16,
+    data_shape = Shape(0, 0, 0, 0),
+    microscope = MICROSCOPES.TWO_PHOTON,
+
+    label_type = LABELS.NUCLEI,
+
+    b_size    = 1000,
     n_workers = 8,
 
-    skip_conversion   = False,
+    skip_conversion   = True,
     skip_registration = False,
     skip_save_tiffs   = False,
 
