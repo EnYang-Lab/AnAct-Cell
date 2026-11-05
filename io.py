@@ -1,3 +1,4 @@
+import os
 import h5py
 import logging
 
@@ -84,3 +85,21 @@ def load_memmap(
     mem = np.memmap(params.temp_dir / params.temp_file, mode=mode, shape=params.shape.unpack(), dtype=params.dtype)
     return mem
 
+def delete_memmap(
+    params: Params
+    ) -> np.memmap:
+
+    filepath = params.temp_dir / params.temp_file
+    if not filepath.exists():
+        return
+
+    try:
+        os.remove(filepath)
+    except e as Exception:
+        log.error('Error occured when attempting to delete memmap file')
+        raise e
+    return
+
+    
+
+    

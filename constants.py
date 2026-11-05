@@ -1,30 +1,37 @@
+from suite2p.run_s2p import default_ops
 
 RASTERIZED_HEATMAP_FILE = '__rasterized_intensity_heatmap.png'
-POTEHTIAL_MASKS_FILE    = '__potential_masks.tif'
+POTENTIAL_MASKS_FILE    = '__potential_masks.tif'
 SELECTED_MASK_FILE      = '__selected_mask.tif'
+REF_IMG_FILE            = '__ref_img.tif'
 
 TIF_2D = {'imagej': True, 'metadata': {'axes': 'YX'}}
 TIF_3D = {'imagej': True, 'metadata': {'axes': 'ZYX'}}
 TIF_4D = {'imagej': True, 'metadata': {'axes': 'TZYX'}}
 
-class EXTS:
+class _EXTS:
     HDF5 = 'hdf5'
     TIF  = 'tif'
     NPY  = 'npy'
     DAT  = 'dat'
     H5   = 'h5'
+EXTS = _EXTS()
 
-class LABELS:
+class _LABELS:
     NUCLEI    = 'nuclei'
     CYTOSOLIC = 'cytosolic'
+LABELS = _LABELS()
 
-class DTYPES:
+class _DTYPES:
     FLOAT32 = 'float32'
     UINT16  = 'uint16'
     INT16   = 'int16'
     UINT8   = 'uint8'
+DTYPES = _DTYPES()
 
-class MICROSCOPES:
+class _MICROSCOPES:
     TWO_PHOTON = 'two-photon'
     ONE_PHOTON = 'one-photon'
+MICROSCOPES = _MICROSCOPES()
 
+OPS = default_ops()

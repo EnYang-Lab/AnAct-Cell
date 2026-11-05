@@ -1,7 +1,7 @@
 import numpy as np
 
 from pathlib import Path
-from .constants import EXTS, LABELS, DTYPES, MICROSCOPES
+from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, OPS
 from dataclasses import dataclass
 
 
@@ -24,6 +24,8 @@ class Params:
     temp_dir:   Path | str
     temp_file:  str
 
+    ops: dict,
+
     filetype:   str
     data_key:   str
     data_dtype: str
@@ -33,8 +35,13 @@ class Params:
     b_size:    int
     n_workers: int
 
-    skip_completed:    bool
-    skip_registration: bool
+    skip_completed:     bool
+    registered:         bool
+    preprocessed:       bool
+    anatomy_segmented:  bool
+    activity_segmented: bool
+    rois_filtered:      bool
+    rois_fused:         bool
 
     steps:      list[int]
     thresholds: list[float]
@@ -51,6 +58,8 @@ params = Params(
     temp_dir   = DEFAULT_PATH,
     temp_file  = '__raw_movie.dat',
 
+    ops = OPS,
+
     filetype   = EXTS.H5,
     data_key   = 'data',
     data_dtype = DTYPES.UINT16,
@@ -62,8 +71,13 @@ params = Params(
     b_size    = 1000,
     n_workers = 8,
 
-    skip_completed    = True,
-    skip_registration = False,
+    skip_completed     = True,
+    registered         = False,
+    preprocessed       = False,
+    anatomy_segmented  = False,
+    activity_segmented = False,
+    rois_filtered:     = False,
+    rois_fused:        = False,
 
     steps      = [10000, 2500, 1000, 500, 250, 100],
     thresholds = [1, 2, 3],

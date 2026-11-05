@@ -2,6 +2,7 @@ import h5py
 
 import skimage as ski
 import tifffile as tf
+import itertools as it
 import mathplotlib as mpl
 import multiprocessing as mp
 import mathplotlib.pyplot as plt
@@ -13,8 +14,17 @@ from functools import partial
 from .io import load_memmap, copy_to_memmap 
 from .utils import read_file, read_dims, format_log
 from .params import Params, params
-from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE
+from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE, REF_IMG_FILE
 
+####################################################################################################
+#   General Functions
+####################################################################################################
+
+
+
+####################################################################################################
+#   Functions for Two-Photon Microscopy Data
+####################################################################################################
 
 def scan_intensities(
     filepath: Path
@@ -142,9 +152,9 @@ def clip_background(
     del mem
     return
 
-def get_ref_img(
+def ref_from_memmap(
     params: Params
-    ) -> np.ndarray:
+    ) -> params:
 
     if isinstance(params.ref_img, np.ndarray) and params.skip_completed:
         return params.ref_img
@@ -153,15 +163,23 @@ def get_ref_img(
         copy_to_memmap(params)
     mem = load_memmap(params, readonly=False)
 
-    log.info('Creating mean image')
+    log.info('Creating reference images')
     ref_img = np.mean(mem[:], axis=0).astype(np.float32)
-    return ref_img
+
+    params.ops['meanImg'] = ref_img
+    params.ops['refImg'] = ref_img
+    params.ref_img = ref_img
+    return params
 
 def find_mask_index(
     params: Params
     ) -> float:
 
-    ref_img = get_ref_img(params)
+    if isinstance(params.ref_img, np.ndarray) and params.skip_completed:
+        ref_img = params.ref_img
+    else:
+        params = refs_from_memmap(params)
+        ref_img = params.ref_img
 
     log.info('Building array of potential masks')
     Lt, Lz, Ly, Lx = params.shape.unpack()
@@ -183,10 +201,57 @@ def find_mask_index(
 def mask_background(
     mask_indx: int,
     params: Params
-    ) -> None
+    ) -> Params
 
-    ref_img = get_ref_img(params)
+    if isinstance(params.ref_img, np.ndarray) and params.skip_completed:
+        ref_img = params.ref_img
+    else:
+        ref_img = average_img_from_memmap(params)
+
     threshold = ref_img.min() + (mask_indx * 0.1 * ref_img.std())
     mask = (ref_img >= threshold)
     tf.imwrite(params.out_dir / SELECTED_MASK_FILE, mask.astype(np.uint8)*255, **TIF3D)
-    return 
+
+    ref_img[~mask] = np.min(ref_img[mask])
+    tf.imwrite(params.out_dir / REF_IMG_FILE, ref_img, **TIF3D)
+
+    params.ops['meanImg'] = ref_img
+    params.ops['refImg'] = ref_img
+    params.ref_img = ref_img
+    return params
+
+def preprocess_2p_data(
+    parmas: Params
+    ) -> Params:
+
+    if params.preprocessed and params.skip_completed:
+        return params
+
+    files = sorted([f for f in params.input_dir if f.suffix == params.filetype])
+
+    pfxn = partial(batch_scan, files=files, steps=params.steps)
+    batches = it.batched(range(len(files)), params.b_size)
+
+    distributions = []
+    jobs = client.map(pfxn, batches)
+    for result in tqdm(as_completed(jobs), total=len(batches), desc=format_log('Scanning images')):
+        distributions.extend(result)
+    graph_distributions(distributions, params)
+
+    clip_threshold = find_clip_threshold(params)
+    clip_background(clip_threshold, params)
+
+    params = average_img_from_memmap(params)
+    mask_indx = find_mask_index(params)
+    params = mask_background(mask_indx, params)
+
+    params.preprocessed = True    
+    return params
+
+####################################################################################################
+#   Functions for One-Photon Microscopy Data
+####################################################################################################
+
+
+
+
