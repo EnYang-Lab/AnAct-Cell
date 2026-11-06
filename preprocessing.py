@@ -252,6 +252,11 @@ def preprocess_2p_data(
 #   Functions for One-Photon Microscopy Data
 ####################################################################################################
 
+def create_psf(
+    params: Params
+    ) -> np.ndarray:
 
+
+    return
 
 

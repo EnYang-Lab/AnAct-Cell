@@ -1,11 +1,9 @@
 import numpy as np
 
 from pathlib import Path
-from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, OPS
+from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, OPS, DEFAULT_PATH, TEMP_DATA_FILE
 from dataclasses import dataclass
 
-
-DEFAULT_PATH = Path('/tmp/anact-cell')
 
 @dataclass
 class Shape:
@@ -18,13 +16,17 @@ class Shape:
         return self.Lt, self.Lz, self.Ly, self.Lx
 
 @dataclass
+class PreprocessingParams:
+    steps:      list[int]
+    thresholds: list[float]
+    mask_step:  float
+
+@dataclass
 class Params:
     input_dir:  Path | str
     output_dir: Path | str
     temp_dir:   Path | str
     temp_file:  str
-
-    ops: dict,
 
     filetype:   str
     data_key:   str
@@ -43,9 +45,12 @@ class Params:
     rois_filtered:      bool
     rois_fused:         bool
 
-    steps:      list[int]
-    thresholds: list[float]
-    mask_step:  float
+    registration:  RegistrationParams
+    preprocessing: PreprocessingParams
+    activity:      dict 
+    anatomy:       dict
+    filtering:     dict
+    fusion:        dict
 
     min_size: int
     roi_mask: np.ndarray
@@ -56,7 +61,7 @@ params = Params(
     input_dir  = DEFAULT_PATH,
     output_dir = DEFAULT_PATH,
     temp_dir   = DEFAULT_PATH,
-    temp_file  = '__raw_movie.dat',
+    temp_file  = DEFAULT_TEMP_FILE,
 
     ops = OPS,
 
@@ -93,3 +98,4 @@ params = Params(
     
     ref_img = None
 )
+
