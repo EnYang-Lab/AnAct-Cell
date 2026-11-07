@@ -233,7 +233,7 @@ def preprocess_2p_data(
     batches = it.batched(range(len(files)), params.b_size)
 
     distributions = []
-    jobs = client.map(pfxn, batches)
+    jobs = params.client.map(pfxn, batches)
     for result in tqdm(as_completed(jobs), total=len(batches), desc=format_log('Scanning images')):
         distributions.extend(result)
     graph_distributions(distributions, params)
