@@ -6,10 +6,10 @@ import suite2p as s2p
 import tifffile as tf
 
 from pathlib import Path
-from .params import Params, params
-from .preprocessing import denoise
-#from .masking import 
+from .params import Params, default_params
+from .preprocessing import preprocess_2p_data, preprocess_1p_data
 from .register import register
+from .constants import MICROSCOPES, LABELS
 from dataclasses import dataclass
 
 ######
@@ -50,21 +50,31 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 
 
 def run_pipeline(
-    params: Params = params
-    s2p_opts: dict = {}
+    params: Params
     ) -> None:
 
-    opts = s2p.run_s2p.default_opts()
-    opts.update(s2p_opts)
+    log.info('Running pipeline with params:')
+    params.summarize()
 
-    if params.:
-        denoise(params)
-    register(params, opts)
+    log.info('Registering images')
+    params = register(params)
+
+    log.info('Preprocessing images')
+    if params.microscope == MICROSCOPES.TWO_PHOTON:
+        preprocess_2p_data(params)
+    if params.microscope == MICROSCOPES.ONE_PHOTON:
+        preprocess_1p_data(params)
+    else:
+        log.error("Microscopy type '%s' not recognized", params.microscope)
+        raise ValueError
+
+
+
+
+
 
     return
 
 
 if __name__ == '__main__':
-    s2p_opts = s2p.run_s2p.default_opts()
-
-    run_pipeline(params, s2p_opts)
+    run_pipeline(default_params)

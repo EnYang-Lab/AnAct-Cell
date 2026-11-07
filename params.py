@@ -1,6 +1,7 @@
 import numpy as np
 
 from pathlib import Path
+from types import SimpleNamespace
 from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, OPS, DEFAULT_PATH, TEMP_DATA_FILE
 from dataclasses import dataclass
 
@@ -16,10 +17,38 @@ class Shape:
         return self.Lt, self.Lz, self.Ly, self.Lx
 
 @dataclass
+class Resolution:
+    fps: float
+    Rz:  float
+    Ry:  float
+    Rx:  float
+
+    def unpack(self):
+        return self.fps, self.Rz, self.Ry, self.Rx
+
+@dataclass
 class PreprocessingParams:
     steps:      list[int]
     thresholds: list[float]
     mask_step:  float
+
+@dataclass
+class FilteringParams:
+    force_activity_mask: bool
+
+    anatomy_filtering:  bool
+    activity_filtering: bool
+
+    kernel_width:       int
+    anatomy_weights:    tuple[float, float]
+    anatomy_percentile: float
+
+    voxels_range:    tuple[int, int]
+    diameter_range:  tuple[float, float]
+    min_roundness:   float
+    min_convexity:   float
+
+    anatomy_passthrough_ids: list[int]
 
 @dataclass
 class Params:
@@ -57,18 +86,55 @@ class Params:
 
     ref_img: np.ndarray | None
 
-params = Params(
+    def summarize(self):
+        log.info("  Input data directory: '%s'", self.input_dir)
+        log.info("  Output data directory: '%s'", self.output_dir)
+        log.info("  Temporary data directory: '%s'", self.temp_dir)
+        log.info("  Data shape (Lt, Lz, Ly, Lx): (%s, %s, %s, %s)", *self.shape.unpack())
+        log.info("  Data resolution (fps, Rz, Ry, Rx): (%s, %s, %s, %s)", *self.resolution.unpack())
+        log.info("  Microscopy type: '%s'", self.microscope)
+        log.info("  Anatomical segmentation method: '%s'", self.anatomy.method)
+        return
+
+####################################################################################################
+
+default_preprocessing_params = PreprocessingParams(
+    steps      = [10000, 2500, 1000, 500, 250, 100],
+    thresholds = [1, 2, 3],
+    mask_step  = 0.1,
+)
+
+default_filtering_params = FilteringParams(
+    force_anatomy_mask  = False,
+    force_activity_mask = False,
+
+    anatomy_filtering  = True,
+    activity_filtering = True,
+
+    kernel_width       = 11,
+    anatomy_weights:   = (0.8, 0.2),
+    anatomy_percentile = 55,
+
+    voxels_range   = (50, 500),
+    diameter_range = (8, 28),
+    min_roundness  = 0.3,
+    min_convexity  = 0.3,
+
+    anatomy_passthrough_ids = []
+)
+
+
+default_params = Params(
     input_dir  = DEFAULT_PATH,
     output_dir = DEFAULT_PATH,
     temp_dir   = DEFAULT_PATH,
     temp_file  = DEFAULT_TEMP_FILE,
 
-    ops = OPS,
-
     filetype   = EXTS.H5,
     data_key   = 'data',
     data_dtype = DTYPES.UINT16,
     data_shape = Shape(0, 0, 0, 0),
+    data_resolution = Resolution(1.0, 1.0, 1.0, 1.0),
     microscope = MICROSCOPES.TWO_PHOTON,
 
     label_type = LABELS.NUCLEI,
@@ -81,11 +147,15 @@ params = Params(
     preprocessed       = False,
     anatomy_segmented  = False,
     activity_segmented = False,
-    rois_filtered:     = False,
-    rois_fused:        = False,
+    rois_filtered      = False,
+    rois_fused         = False,
 
-    steps      = [10000, 2500, 1000, 500, 250, 100],
-    thresholds = [1, 2, 3],
+    registration  = default_registration_params,
+    preprocessing = default_preprocessing_params,
+    activity      =  
+    anatomy       = 
+    filtering     = 
+    fusion        = 
 
     min_size = 5,
     roi_mask = np.array([
