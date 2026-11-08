@@ -12,15 +12,51 @@ from datetime import datetime
 log = logging.getLogger(__name__)
 T = TypeVar('T')
 
+def normalize(
+    arr:        np.ndarray,
+    vmin:       float | None,
+    vmax:       float | None,
+    clip:       bool
+    ) -> np.ndarray
+
+    arr = arr.astype(np.float32)
+    if not vmin:
+        vmin = arr.min()
+    if not vmax:
+        vmax = arr.max()
+    if vmin == vmax:
+        lnk.meta.Error("Cannot normalize array where vmin equals vmax", error=ZeroDivisionError)
+
+    if clip:
+        arr = np.clip(arr, vmin, vmax)
+
+    arr -= vmin
+    arr /= (vmax - vmin)
+    return arr
+
+def pnormalize(
+    arr:  np.ndarray,
+    pmin: float,
+    pmax: float,
+    clip: bool
+    ) -> np.ndarray
+
+    if not pmin < pmax:
+        lnk.meta.Error("Min percentile must be less than max percentile", error=ValueError)
+
+    vmin = np.percentile(arr, pmin)
+    vmax = np.percentile(arr, pmax)
+    arr = normalize(arr, vmin, vmax, clip)
+    return arr
+
 def norm_uint16(
     arr: np.ndarray
     ) -> np.ndarray:
 
-    vmin, vmax = arr.min(), arr.max()
-    arr -= vmin
-    arr /= (vmax - vmin)
+    arr = normalize(arr, clip=False)
     arr *= 65535
-    return arr.astype(np.uint16)
+    arr = np.round(arr).astype(np.uint16)
+    return arr
 
 def safe_input(
     prompt: str,

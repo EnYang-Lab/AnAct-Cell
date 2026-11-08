@@ -12,6 +12,7 @@ from .params import params, Params
 
 log = logging.getLogger(__name__)
 
+
 def circle_mask(
     d: int
     ) -> np.ndarray:

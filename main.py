@@ -1,34 +1,29 @@
 import logging
 
 import numpy as np
+import scipy as sp
 import skimage as ski
 import suite2p as s2p
 import tifffile as tf
 
 from pathlib import Path
+from dataclasses import dataclass
+
+from .utils import format_time
 from .params import Params, default_params
-from .preprocessing import preprocess_2p_data, preprocess_1p_data
 from .register import register
 from .constants import MICROSCOPES, LABELS
-from dataclasses import dataclass
+from .preprocessing import preprocess_2p_data, preprocess_1p_data
+from .fusion import filter_and_fuse
 
 ######
 
 import os
 import sys
 import time
-import h5py
-import math
 import shutil
 import logging
 import multiprocessing
-
-import cv2                   as cv
-import zarr                  as zr
-import numpy                 as np
-import tifffile              as tiff
-import matplotlib.pyplot     as plt
-import xml.etree.ElementTree as ET
 
 from tqdm                   import tqdm
 from dask                   import delayed
@@ -53,13 +48,16 @@ def run_pipeline(
     params: Params
     ) -> None:
 
+    t0 = time.time()
+    params.validate()
+
     log.info('Running pipeline with params:')
     params.summarize()
 
-    log.info('Registering images')
+    log.info('>>> Registering images <<<')
     params = register(params)
 
-    log.info('Preprocessing images')
+    log.info('>>> Preprocessing images <<<')
     if params.microscope == MICROSCOPES.TWO_PHOTON:
         preprocess_2p_data(params)
     if params.microscope == MICROSCOPES.ONE_PHOTON:
@@ -68,13 +66,15 @@ def run_pipeline(
         log.error("Microscopy type '%s' not recognized", params.microscope)
         raise ValueError
 
+    log.info('>>> Running anatomically-guided segmentation <<<')
 
+    log.info('>>> Running activity-guided segmentation <<<')
 
-
-
-
-    return
+    log.info('>>> Filtering and fusing cells <<<')
+    params = filter_and_fuse(params)
+    log.info('Segmentation pipeline completed in %s', format_time(time.time() - t0))
+    return params
 
 
 if __name__ == '__main__':
-    run_pipeline(default_params)
+    _ = run_pipeline(default_params)

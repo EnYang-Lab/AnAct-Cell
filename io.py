@@ -100,6 +100,35 @@ def delete_memmap(
         raise e
     return
 
-    
+def save_fused_data(
+    params:   Params,
+    cells:    np.ndarray,
+    traces:   np.ndarray,
+    anat_ids: np.ndarray,
+    act_ids:  np.ndarray,
+    avg_img:  np.ndarray
+    ) -> None
 
+    fps, Lt, Lz, Ly, Lx = params.resolution.unpack()
+    Lt, Lz, Ly, Lx = params.shape.unpack()
+    SLc = len(anat_ids)
+    VLc = len(act_ids)
+    FLc = SLc + VLc
+
+    params.client = None
+    
+    with hp.File(params.output_dir / params.output_file, 'w') as file:
+        file.create_dataset('cells',      data=cells)
+        file.create_dataset('traces',     data=traces)
+        file.create_dataset('shape',      data=np.array([FLc, SLc, VLc, Lt, Lz, Ly, Lx], dtype=np.int64))
+        file.create_dataset('resolution', data=np.array([               Rt, Rz, Ry, Rx], dtype=np.float64))
+
+        file.create_dataset('ref_img', data=params.ref_img)
+        file.create_dataset('avg_img', data=avg_img)
+
+        file.create_dataset('anat_ids', data=anat_ids)
+        file.create_dataset('act_ids',  data=act_ids)
+        file.create_dataset('params',   data=(params))
+        file.flush()
+    return
     
