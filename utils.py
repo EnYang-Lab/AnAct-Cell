@@ -58,6 +58,15 @@ def norm_uint16(
     arr = np.round(arr).astype(np.uint16)
     return arr
 
+def circle_mask(
+    d: int
+    ) -> np.ndarray:
+
+    r    = d/2
+    y, x = np.ogrid[:d,:d]
+    mask = (x - r + 0.5)**2 + (y - r + 0.5)**2 <= r**2
+    return mask
+
 def safe_input(
     prompt: str,
     dtype: type[T]

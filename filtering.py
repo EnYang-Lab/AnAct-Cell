@@ -8,19 +8,12 @@ import skimage as ski
 from tqdm import tqdm
 from pathlib import Path
 from functools import partial
+
+from .utils import circle_mask
 from .params import params, Params
 
 log = logging.getLogger(__name__)
 
-
-def circle_mask(
-    d: int
-    ) -> np.ndarray:
-
-    r    = d/2
-    y, x = np.ogrid[:d,:d]
-    mask = (x - r + 0.5)**2 + (y - r + 0.5)**2 <= r**2
-    return mask
 
 def local_standard_deviation(
     z:   int,

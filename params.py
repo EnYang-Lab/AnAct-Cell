@@ -2,7 +2,7 @@ import numpy as np
 
 from pathlib import Path
 from types import SimpleNamespace
-from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, OPS, DEFAULT_PATH, TEMP_DATA_FILE, DEFAULT_OUTPUT_FILE
+from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, OPS, DEFAULT_PATH, TEMP_DATA_FILE, DEFAULT_OUTPUT_FILE, ANATOMY_METHODS
 from dataclasses import dataclass
 
 
@@ -33,6 +33,17 @@ class PreprocessingParams:
     mask_step:  float
 
 @dataclass
+class AnatomyParams:
+    method:   str
+    diameter: int
+    max_fill: bool
+    s2p_ops:  dict | None
+
+@dataclass
+class ActivityParams:
+
+
+@dataclass
 class FilteringParams:
     force_activity_mask: bool
     force_anatomy_mask:  bool
@@ -55,9 +66,9 @@ class FilteringParams:
 
 @dataclass
 class Params:
-    input_dir:   Path | str
-    output_dir:  Path | str
-    temp_dir:    Path | str
+    input_dir:   Path
+    output_dir:  Path
+    temp_dir:    Path
     temp_file:   str
     output_file: str
 
@@ -65,7 +76,9 @@ class Params:
     data_key:   str
     data_dtype: str
     data_shape: Shape
+
     microscope: str
+    label_type: str
 
     b_size:    int
     n_workers: int
@@ -80,15 +93,43 @@ class Params:
 
     registration:  RegistrationParams
     preprocessing: PreprocessingParams
+    anatomy:       AnatomyParams
     activity:      dict 
-    anatomy:       dict
-    filtering:     dict
-    fusion:        dict
+    filtering:     FilteringParams
 
     min_size: int
     roi_mask: np.ndarray
 
     ref_img: np.ndarray | None
+
+    def validate(self):
+        if isinstance(self.input_dir, str):
+            self.input_dir = Path(self.input_dir)
+
+        if isinstance(self.temp_dir, str):
+            self.temp_dir = Path(self.temp_dir)
+
+        if isinstance(self.output_dir, str):
+            self.output_dir = Path(self.output_dir)
+
+        if self.client is None:
+            log.error("Dask client not initialized")
+            raise ValueError
+
+        if self.filetype not in EXTS.list():
+            log.warning("Input data filetype '%s' not recognized. Unexpected behavior may occur", self.filetype)
+
+        if self.dtype not in DTYPES.list():
+            log.warning("Input data dtype '%s' not recognized. Unexpected behavior may occur", self.dtype)
+
+        if self.label_type not in LABELS.list():
+            log.error("Fluorescent labeling option '%s' not recognized", self.labels)
+            raise ValueError
+
+        if self.microscope not in MICROSCOPES.list():
+            log.error("Microscopy type '%s' not recognized", self.microscope)
+            raise ValueError
+        return self
 
     def summarize(self):
         log.info("  Input data directory: '%s'", self.input_dir)
@@ -129,6 +170,13 @@ default_filtering_params = FilteringParams(
     anatomy_passthrough_ids = []
 )
 
+default_anatomy_params = AnatomyParams(
+    method   = ANATOMY_METHODS.CELLPOSE,
+    diameter = 5,
+    max_fill = False,
+    min_size = 5,
+    s2p_ops  = OPS
+)
 
 default_params = Params(
     input_dir   = DEFAULT_PATH,
@@ -142,8 +190,8 @@ default_params = Params(
     data_dtype = DTYPES.UINT16,
     data_shape = Shape(0, 0, 0, 0),
     data_resolution = Resolution(1.0, 1.0, 1.0, 1.0),
-    microscope = MICROSCOPES.TWO_PHOTON,
 
+    microscope = MICROSCOPES.TWO_PHOTON,
     label_type = LABELS.NUCLEI,
 
     b_size    = 1000,
@@ -154,25 +202,15 @@ default_params = Params(
     preprocessed       = False,
     anatomy_segmented  = False,
     activity_segmented = False,
-    rois_filtered      = False,
-    rois_fused         = False,
+    cells_filtered     = False,
+    cells_fused        = False,
 
     registration  = default_registration_params,
     preprocessing = default_preprocessing_params,
-    activity      =  
-    anatomy       = 
-    filtering     = 
-    fusion        = 
+    anatomy       = default_anatomy_params,
+    activity      = default_activity_params,
+    filtering     = default_filtering_params,
 
-    min_size = 5,
-    roi_mask = np.array([
-        [0, 1, 1, 1, 0],
-        [1, 1, 1, 1, 1],
-        [1, 1, 1, 1, 1],
-        [1, 1, 1, 1, 1],
-        [0, 1, 1, 1, 0]
-    ]),
-    
     ref_img = None
 )
 

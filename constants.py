@@ -20,11 +20,16 @@ class _EXTS:
     NPY  = 'npy'
     DAT  = 'dat'
     H5   = 'h5'
+
+    def list(self):
+        return self.HDF5, self.TIF, self.NPY, self.DAT, self.H5
 EXTS = _EXTS()
 
 class _LABELS:
     NUCLEI    = 'nuclei'
     CYTOSOLIC = 'cytosolic'
+    def list(self):
+        return self.NUCLEI, self.CYTOSOLIC
 LABELS = _LABELS()
 
 class _DTYPES:
@@ -32,12 +37,23 @@ class _DTYPES:
     UINT16  = 'uint16'
     INT16   = 'int16'
     UINT8   = 'uint8'
+    def list(self):
+        return self.FLOAT32, self.UINT16, self.INT16, self.UINT8
 DTYPES = _DTYPES()
 
 class _MICROSCOPES:
     TWO_PHOTON = 'two-photon'
     ONE_PHOTON = 'one-photon'
+    def list(self):
+        return self.TWO_PHOTON, self.ONE_PHOTON
 MICROSCOPES = _MICROSCOPES()
+
+class _ANATOMY_METHODS:
+    CELLPOSE = 'cellpose'
+    TOPSEG   = 'topseg'
+    def list(self):
+        return self.CELLPOSE, self.TOPSEG
+ANATOMY_METHODS = _ANATOMY_METHODS()
 
 OPS = default_ops()
 
