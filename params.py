@@ -56,6 +56,12 @@ class ContrastParams:
     percentiles: tuple[float, float]
 
 @dataclass
+class RegistrationParams:
+    mode:       str
+    downsample: float
+    ants_ops:   float
+
+@dataclass
 class PreprocessingParams:
     steps:      list[int]
     thresholds: list[float]
@@ -74,6 +80,7 @@ class AnatomyParams:
 
 @dataclass
 class ActivityParams:
+
 
 
 @dataclass
@@ -98,6 +105,23 @@ class FilteringParams:
     anatomy_passthrough_ids: list[int]
 
 @dataclass
+class DaskParams:
+    client:             Client | None
+    address:            str
+    n_workers:          int
+    n_cores_per_worker: int
+    memory_limit:       str
+    cluster_type:       str
+
+    def init_client(self):
+        try:
+            with Client(f'tcp://{address}') as client:
+                self.client = client
+        except Exception as e:
+            log.error('Error occurred while initializing dask client: %s', e)
+        return
+
+@dataclass
 class Params:
     input_dir:   Path
     output_dir:  Path
@@ -113,8 +137,9 @@ class Params:
     microscope: str
     label_type: str
 
+    dask:      DaskParams
     b_size:    int
-    n_workers: int
+
     optimize:  bool
 
     skip_completed:     bool
@@ -270,6 +295,15 @@ default_anatomy_params = AnatomyParams(
     s2p_ops  = OPS
 )
 
+default_dask_params = DaskParams(
+    client             = None,
+    address            = ''
+    n_workers          = 64,
+    n_cores_per_worker = 2,
+    memory_limit       = '8GB',
+    cluster_type       = 'local'
+)
+
 default_params = Params(
     input_dir   = DEFAULT_PATH,
     output_dir  = DEFAULT_PATH,
@@ -286,8 +320,8 @@ default_params = Params(
     microscope = MICROSCOPES.TWO_PHOTON,
     label_type = LABELS.NUCLEI,
 
-    b_size    = 1000,
-    n_workers = 8,
+    dask   = default_dask_params,
+    b_size = 1000,
 
     tuning         = True,
     skip_completed = True,
