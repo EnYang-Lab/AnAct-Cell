@@ -13,14 +13,28 @@ from functools import partial
 
 from .io import load_memmap, copy_to_memmap 
 from .utils import read_file, read_dims, format_log
-from .params import Params, params
+from .params import Params
 from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE, REF_IMG_FILE
 
 ####################################################################################################
 #   General Functions
 ####################################################################################################
 
+def preprocess_data(
+    params: Params
+    ) -> params:
 
+    if params.preprocessed and params.skip_completed:
+        return params
+
+    if params.microscope == MICROSCOPES.TWO_PHOTON:
+        params = preprocess_2p_data(params)
+    elif params.microscope == MICROSCOPES.ONE_PHOTON:
+        params = preprocess_1p_data(params)
+    else:
+        log.error("Microscopy type '%s' not recognized", params.microscope)
+        raise ValueError
+    return params
 
 ####################################################################################################
 #   Functions for Two-Photon Microscopy Data
@@ -59,8 +73,10 @@ def graph_distributions(
         params: Params
     ) -> None:
 
+    thresholding_params = params.preprocessing.thresholding_params
+
     plt.figure()
-    for i in range(len(params.steps)):
+    for i in range(len(thresholding_params.steps)):
         means = [d[0][i] for d in distributions]
         stdvs = [d[1][i] for d in distributions]
         hists = [d[2][i] for d in distributions]
@@ -79,11 +95,11 @@ def graph_distributions(
         plt.colorbar(label='Log(Count)', cmap='inferno')
 
         markers = [0]*len(means)
-        for j in range(len(params.thresholds)):
+        for j in range(len(thresholding_params.thresholds)):
             visible = True
             for jj in range(len(means)):
-                markers[jj] = means[jj] + params.thresholds[j] * stdvs[jj]
-                if markers[jj] > params.steps[i]:
+                markers[jj] = means[jj] + thresholding_params.thresholds[j] * stdvs[jj]
+                if markers[jj] > thresholding_params.steps[i]:
                     visible = False
             if visible:
                 plt.scatter(
@@ -93,7 +109,7 @@ def graph_distributions(
                     marker='-',
                     s=0.25,
                     edgecolor='none'
-                    alpha=0.25*params.thresholds[j]
+                    alpha=0.25*thresholding_params.thresholds[j]
                 )
 
         plt.suptitle('Rasterized Intensity Heatmap of Pixel Intensities Across Frames')
@@ -189,7 +205,7 @@ def find_mask_index(
     for i in range(100):
         threshold = ref_img.min() + (i * 0.1 * step)
         mask = (ref_img >= threshold)
-        mask = ski.morphology.remove_small_objects(mask, max_size=params.min_size - 1)
+        mask = ski.morphology.remove_small_objects(mask, max_size=params.anatomy.min_size - 1)
         masks[i,:,:,:] = mask
     tf.imwrite(params.out_dir / POTENTIAL_MASKS_FILE, masks*255, **TIF4D)
     log.info('Potential masks array saved to %s. Check before selecting a mask', POTENTIAL_MASKS_FILE)
@@ -224,12 +240,10 @@ def preprocess_2p_data(
     parmas: Params
     ) -> Params:
 
-    if params.preprocessed and params.skip_completed:
-        return params
+    thresholding_params = params.preprocessing.thresholding_params
 
-    files = sorted([f for f in params.input_dir if f.suffix == params.filetype])
-
-    pfxn = partial(batch_scan, files=files, steps=params.steps)
+    files   = sorted([f for f in params.input_dir if f.suffix == params.filetype])
+    pfxn    = partial(batch_scan, files=files, steps=thresholding_params.steps)
     batches = it.batched(range(len(files)), params.b_size)
 
     distributions = []
@@ -242,8 +256,8 @@ def preprocess_2p_data(
     clip_background(clip_threshold, params)
 
     params = average_img_from_memmap(params)
-    mask_indx = find_mask_index(params)
-    params = mask_background(mask_indx, params)
+    index  = find_mask_index(params)
+    params = mask_background(index, params)
 
     params.preprocessed = True    
     return params
@@ -253,10 +267,139 @@ def preprocess_2p_data(
 ####################################################################################################
 
 def create_psf(
-    params: Params
+    psf:                np.ndarray | None,
+    size:               int,
+    resolution:         float,
+    wavelength:         float,
+    numerical_aperture: float,
+    psf_ops:            dict
     ) -> np.ndarray:
 
+    if psf is None:
+        psf_source = 'default Gibson-Lanni model'
+        ops = {
+            'z':         1,
+            'nx':        size,
+            'dxy':       resolution,
+            'wvl':       wavelength,
+            'NA':        numerical_aperture,
+            'model':     'scalar',
+            'normalize': True,
+        }
+        ops.update(psf_ops)
 
-    return
+        psf = pm.make_psf(**ops)
+    elif isinstance(psf, np.ndarray):
+        psf_source = 'custom'
 
+    psf = psf.astype(np.float32)
+    return psf, psf_source
+
+def deconvolve(
+    img:   np.ndarray,
+    psf:   np.ndarray,
+    niter: int
+    ) -> np.ndarray:
+
+    if img.ndim == 2:
+        img = np.expand_dims(img, axis=0)
+    elif not img.ndim == 3:
+        log.error('Cannot deconvolve img with %s dimensions', img.ndim)
+        raise ValueError
+    Lz, Ly, Lx = img.shape
+
+    log.info('Deconvolving img')
+    new_img = np.empty((Lz,Ly,Lx), np.float32)
+    for z in range(Lz):
+        plane = img[z,:,:]
+        vmin, vmax = plane.min(), plane.max()
+
+        normalized = (img - vmin) / (vmax - vmin)
+        deconvolved = ski.restoration.richardson_lucy(normalized, psf, num_iter=niter, clip=False)
+        new_img[z,:,:] = deconvolved * (vmax - vmin) + vmin
+    return new_img
+
+def low_pass_filter(
+    img:   np.ndarray,
+    coef:  float,
+    sigma: float,
+    ) -> np.ndarray:
+
+    if img.ndim == 2:
+        img = np.expand_dims(img, axis=0)
+    elif not img.ndim == 3:
+        log.error('Cannot apply low pass filter on img with %s dimensions', img.ndim)
+        raise ValueError
+    Lz, Ly, Lx = img.shape
+    
+    log.info('Applying low pass filter to img')
+    high_freq = np.empty((Lz,Ly,Lx), np.float32)
+    for z in range(Lz):
+        plane = img[z,:,:]
+        
+        blurred = ski.filters.gaussian(plane, sigma=sigma, mode='reflect', preserve_range=True)
+        high_freq[z,:,:] = plane - blurred
+    
+    high_freq  = np.median(high_freq, axis=0)
+    high_freq -= np.median(high_freq)
+
+    new_img = img - coef * high_freq[None,:,:]
+    return new_img
+
+def contrast(
+    img:         np.ndarray,
+    size:        int,
+    limit:       float,
+    nbins:       int
+    percentiles: tuple[float,float]
+    ) -> np.ndarray:
+
+    if img.ndim == 2:
+        img = np.expand_dims(img, axis=0)
+    elif not img.ndim == 3:
+        log.error('Cannot contrast img with %s dimensions', img.ndim)
+        raise ValueError
+    Lz, Ly, Lx = img.shape
+    
+    log.info('Applying contrast to filter to img')
+    new_img = np.empty((Lz,Ly,Lx), np.float32)
+    for z in range(Lz):
+        plane = img[z,:,:]
+        vmin, vmax = np.percentile(plane, percentiles)
+
+        if vmin >= vmax:
+            new_img[z,:,:] = 0.0
+            continue
+
+        normalized = np.clip((plane - vmin) / (vmax - vmin), 0.0, 1.0)
+        contrasted = ski.exposure.equalize_adapthist(
+            normalized,
+            kernel_size=(size, size),
+            clip_limit=limit,
+            nbins=nbins
+        ).astype(np.float32)
+
+        new_img[z,:,:] = contrasted * (vmax - vmin) + vmin
+    return new_img
+
+def preprocess_1p_data(
+    parmas: Params
+    ) -> Params:
+
+    low_pass_params   = params.preprocessing.low_pass
+    deconvolve_params = params.preprocessing.deconvolve
+    contrast_params   = params.preprocessing.contrast
+
+    psf, source       = create_psf(params)
+    psf_params.psf    = psf
+    psf_params.source = source
+
+    ref_img = params.avg_img.copy()
+    ref_img = low_pass_filter(ref_img, low_pass_params.coef, low_pass_params.sigma) 
+    ref_img = deconvolve(ref_img, psf, deconvolve_params.niter)
+    ref_img = contrast(ref_img, contrast_params.size, contrast_params.limit, contrast_params.nbins, contrast_params.percentiles)
+
+    params.ref_img = ref_img
+    params.preprocessed = True    
+    return params
 

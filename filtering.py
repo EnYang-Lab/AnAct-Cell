@@ -10,7 +10,7 @@ from pathlib import Path
 from functools import partial
 
 from .utils import circle_mask
-from .params import params, Params
+from .params import Params
 
 log = logging.getLogger(__name__)
 

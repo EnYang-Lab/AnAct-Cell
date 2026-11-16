@@ -1,3 +1,4 @@
+import time
 import logging
 
 import numpy as np
@@ -18,13 +19,7 @@ from .fusion import filter_and_fuse
 
 ######
 
-import os
-import sys
-import time
-import shutil
-import logging
 import multiprocessing
-
 from dask                   import delayed
 from distributed            import Client, as_completed
 
@@ -37,21 +32,24 @@ def run_pipeline(
 
     t0 = time.time()
     params.validate()
+    params.preset_tuning()
 
     log.info('Running pipeline with params:')
     params.summarize()
 
-    log.info('>>> Registering images <<<')
+    log.info('>>> Starting registeration step <<<')
     params = register(params)
 
-    log.info('>>> Preprocessing images <<<')
-    data = preprocess_data(params)
+    log.info('>>> Starting activity-guided segmentation step <<<')
+    params = segment_by_activity(params)
 
-    log.info('>>> Running anatomically-guided segmentation <<<')
+    log.info('>>> Starting preprocessing step <<<')
+    params = preprocess_data(params)
 
-    log.info('>>> Running activity-guided segmentation <<<')
+    log.info('>>> Starting anatomically-guided segmentation step <<<')
+    params = segment_by_anatomy(params)
 
-    log.info('>>> Filtering and fusing cells <<<')
+    log.info('>>> Starting filtering and fusing cells step <<<')
     params = filter_and_fuse(params)
 
     dt = time.time() - t0

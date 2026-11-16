@@ -8,8 +8,10 @@ import skimage as ski
 from tqdm import tqdm
 from pathlib import Path
 from functools import partial
+
+from .io import save_fused_data
 from .utils import pnorm
-from .params import params, Params
+from .params import Params
 from .filtering import local_standard_deviation, filter_cells
 
 log = logging.getLogger(__name__)

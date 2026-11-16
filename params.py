@@ -1,4 +1,5 @@
 import numpy as np
+import psfmodels as pm
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,15 +28,47 @@ class Resolution:
         return self.fps, self.Rz, self.Ry, self.Rx
 
 @dataclass
+class ThresholdingParams:
+    steps:      tuple
+    thresholds: tuple
+    mask_step:  float
+
+@dataclass
+class LowPassParams:
+    coef:  float
+    sigma: float
+
+@dataclass
+class DeconvolveParams:
+    psf:                np.ndarray | None
+    size:               int
+    niter:              int
+    wavelength:         float
+    numerical_aperture: float
+    psf_ops:            dict
+    source:             str | None
+
+@dataclass
+class ContrastParams:
+    size:        int
+    nbins:       int
+    limit:       float
+    percentiles: tuple[float, float]
+
+@dataclass
 class PreprocessingParams:
     steps:      list[int]
     thresholds: list[float]
     mask_step:  float
+    low_pass:   LowPassParams
+    deconvolve: DeconvolveParams
+    contrast:   ContrastParams
 
 @dataclass
 class AnatomyParams:
     method:   str
     diameter: int
+    min_size: int
     max_fill: bool
     s2p_ops:  dict | None
 
@@ -82,6 +115,7 @@ class Params:
 
     b_size:    int
     n_workers: int
+    optimize:  bool
 
     skip_completed:     bool
     registered:         bool
@@ -100,6 +134,7 @@ class Params:
     min_size: int
     roi_mask: np.ndarray
 
+    avg_img: np.ndarray | None
     ref_img: np.ndarray | None
 
     def validate(self):
@@ -129,6 +164,20 @@ class Params:
         if self.microscope not in MICROSCOPES.list():
             log.error("Microscopy type '%s' not recognized", self.microscope)
             raise ValueError
+
+        if isinstance(self.preprocessing.psf.psf, np.ndarray):
+            if not self.preprocessing.psf.psf.size % 2 == 1:
+                log.error("PSF cannot have a width of even size")
+                raise ValueError
+
+            if not self.preprocessing.psf.psf.ndim == 2:
+                log.error("PSFs of dimension %s are not currently supported", self.preprocessing.psf.psf.ndim)
+                raise ValueError
+            
+        if not self.preprocessing.psf.size % 2 == 1:
+            log.error("PSF size must be an odd integer")
+            raise ValueError
+
         return self
 
     def summarize(self):
@@ -141,12 +190,55 @@ class Params:
         log.info("  Anatomical segmentation method: '%s'", self.anatomy.method)
         return
 
+    def preset_tuning(self):
+        if not self.tuning:
+            return self
+
+        if self.anatomy.method == ANATOMY_METHODS.TOPSEG:
+            self.anatomy.min_size = self.anatomy.diameter**2 // 2 
+        elif self.anatomy.method == ANATOMY_METHODS.CELLPOSE:
+            ops = self.anatomy.s2p_ops
+            ops['diameter'] = self.anatomy.diameter
+            ops['cellprob_threshold'] = -8
+            ops['flow_threshold'] = -4
+            ops['pretrained_model'] = 'cpsam'
+        return self
+
 ####################################################################################################
 
-default_preprocessing_params = PreprocessingParams(
+default_thresholding_params = ThresholdingParams(
     steps      = [10000, 2500, 1000, 500, 250, 100],
     thresholds = [1, 2, 3],
     mask_step  = 0.1,
+)
+
+default_low_pass_params = LowPassParams(
+    coef  = 1.0,
+    sigma = 3.0
+)
+
+default_deconvolve_params = DeconvolveParams(
+    psf                = None,
+    size               = 31,
+    niter              = 15,
+    wavelength         = 0.510,
+    numerical_aperture = 0.80,
+    psf_ops            = {},
+    source             = None
+)
+
+default_contrast_params = ContrastParams(
+    size        = 64,
+    nbins       = 256,
+    limit       = 0.0075,
+    percentiles = (1.0, 99.95)
+)
+
+default_preprocessing_params = PreprocessingParams(
+    thresholding = default_thresholding_params,
+    low_pass     = default_low_pass_params,
+    deconvolve   = default_deconvolve_params,
+    contrast     = default_contrast_params,
 )
 
 default_filtering_params = FilteringParams(
@@ -173,8 +265,8 @@ default_filtering_params = FilteringParams(
 default_anatomy_params = AnatomyParams(
     method   = ANATOMY_METHODS.CELLPOSE,
     diameter = 5,
-    max_fill = False,
     min_size = 5,
+    max_fill = False,
     s2p_ops  = OPS
 )
 
@@ -197,7 +289,9 @@ default_params = Params(
     b_size    = 1000,
     n_workers = 8,
 
-    skip_completed     = True,
+    tuning         = True,
+    skip_completed = True,
+
     registered         = False,
     preprocessed       = False,
     anatomy_segmented  = False,
@@ -211,6 +305,7 @@ default_params = Params(
     activity      = default_activity_params,
     filtering     = default_filtering_params,
 
+    avg_img = None,
     ref_img = None
 )
 
