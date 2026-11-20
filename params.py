@@ -3,7 +3,8 @@ import psfmodels as pm
 
 from pathlib import Path
 from types import SimpleNamespace
-from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, OPS, DEFAULT_PATH, TEMP_DATA_FILE, DEFAULT_OUTPUT_FILE, ANATOMY_METHODS
+from dask.distributed import Client
+from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, VSG_OPS, DEFAULT_PATH, DEFAULT_TEMP_PATH, TEMP_DATA_FILE, DEFAULT_OUTPUT_FILE, ANATOMY_METHODS
 from dataclasses import dataclass
 
 
@@ -57,9 +58,9 @@ class ContrastParams:
 
 @dataclass
 class RegistrationParams:
-    mode:       str
-    downsample: float
-    ants_ops:   float
+    registration: str
+    planes_pad:   int
+    ants_ops:     float
 
 @dataclass
 class PreprocessingParams:
@@ -73,15 +74,10 @@ class PreprocessingParams:
 @dataclass
 class AnatomyParams:
     method:   str
-    diameter: int
+    diameter: float
     min_size: int
     max_fill: bool
     s2p_ops:  dict | None
-
-@dataclass
-class ActivityParams:
-
-
 
 @dataclass
 class FilteringParams:
@@ -106,20 +102,11 @@ class FilteringParams:
 
 @dataclass
 class DaskParams:
-    client:             Client | None
-    address:            str
+    client:             Client
     n_workers:          int
     n_cores_per_worker: int
     memory_limit:       str
     cluster_type:       str
-
-    def init_client(self):
-        try:
-            with Client(f'tcp://{address}') as client:
-                self.client = client
-        except Exception as e:
-            log.error('Error occurred while initializing dask client: %s', e)
-        return
 
 @dataclass
 class Params:
@@ -231,6 +218,13 @@ class Params:
 
 ####################################################################################################
 
+
+default_registration_params = Registration_Params(
+    registration = 'high',
+    planes_pad   = 6,
+    ants_ops     = {}
+)
+
 default_thresholding_params = ThresholdingParams(
     steps      = [10000, 2500, 1000, 500, 250, 100],
     thresholds = [1, 2, 3],
@@ -287,16 +281,26 @@ default_filtering_params = FilteringParams(
     anatomy_passthrough_ids = []
 )
 
+default_activity_params  = VSG_OPS
+_default_activity_params = {
+    'registration': 'high',
+    'detrending':   'robust',
+    'save_volume':  True,
+    'thr_mask':     0.75,
+}
+for key in _default_activity_params:
+    default_activity_params[key] = _default_activity_params[key]
+
 default_anatomy_params = AnatomyParams(
     method   = ANATOMY_METHODS.CELLPOSE,
     diameter = 5,
     min_size = 5,
     max_fill = False,
-    s2p_ops  = OPS
+    s2p_ops  = S2P_OPS
 )
 
 default_dask_params = DaskParams(
-    client             = None,
+    client             = Client(),
     address            = ''
     n_workers          = 64,
     n_cores_per_worker = 2,
@@ -307,7 +311,7 @@ default_dask_params = DaskParams(
 default_params = Params(
     input_dir   = DEFAULT_PATH,
     output_dir  = DEFAULT_PATH,
-    temp_dir    = DEFAULT_PATH,
+    temp_dir    = DEFAULT_TEMP_PATH,
     temp_file   = DEFAULT_TEMP_FILE,
     output_file = DEFAULT_OUTPUT_FILE,
 
@@ -315,7 +319,7 @@ default_params = Params(
     data_key   = 'data',
     data_dtype = DTYPES.UINT16,
     data_shape = Shape(0, 0, 0, 0),
-    data_resolution = Resolution(1.0, 1.0, 1.0, 1.0),
+    data_resolution = Resolution(1.0, 1.0, 0.406, 0.406),
 
     microscope = MICROSCOPES.TWO_PHOTON,
     label_type = LABELS.NUCLEI,
@@ -339,7 +343,7 @@ default_params = Params(
     activity      = default_activity_params,
     filtering     = default_filtering_params,
 
-    avg_img = None,
-    ref_img = None
+    avg_img        = None,
+    ref_img        = None,
 )
 

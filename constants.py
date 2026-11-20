@@ -1,7 +1,9 @@
 from pathlib import Path
 from suite2p.run_s2p import default_ops
+from voluseg._tools.parameters_models import ParametersModel
 
-DEFAULT_PATH = Path('/tmp/anact-cell')
+DEFAULT_PATH      = Path.cwd()
+DEFAULT_TEMP_PATH = Path('/tmp/anact-cell')
 
 DEFAULT_TEMP_FILE       = '__raw_movie.dat'
 RASTERIZED_HEATMAP_FILE = '__rasterized_intensity_heatmap.png'
@@ -55,5 +57,7 @@ class _ANATOMY_METHODS:
         return self.CELLPOSE, self.TOPSEG
 ANATOMY_METHODS = _ANATOMY_METHODS()
 
-OPS = default_ops()
+S2P_OPS = default_ops()
+
+VSG_OPS = ParametersModel(input_dirs=DEFAULT_PATH, dir_output=DEFAULT_PATH)
 
