@@ -346,5 +346,6 @@ default_params = Params(
 
     avg_img        = None,
     ref_img        = None,
+    mask_img       = None
 )
 

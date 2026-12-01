@@ -1,5 +1,6 @@
 import numpy as np
 
+from .io import load_mask
 from .utils import load_voluseg_params
 from .params import Params
 
@@ -23,6 +24,8 @@ def segment_by_activity(
     voluseg.step5_detect_cells(voluseg_params)
 
     params.reg_dir            = params.output_dir / 'volumes' / '0'
+    params.mask_img           = load_mask(params.output_dir / 'volume0.hdf5')
     params.activity           = voluseg_params
     params.activity_segmented = True
     return params
+

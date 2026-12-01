@@ -232,8 +232,9 @@ def mask_background(
     tf.imwrite(params.out_dir / REF_IMG_FILE, ref_img, **TIF3D)
 
     params.ops['meanImg'] = ref_img
-    params.ops['refImg'] = ref_img
-    params.ref_img = ref_img
+    params.ops['refImg']  = ref_img
+    params.ref_img        = ref_img
+    params.mask_img       = mask
     return params
 
 def preprocess_2p_data(

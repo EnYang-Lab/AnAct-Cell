@@ -1,19 +1,26 @@
+from . import io
 from . import utils
 from . import params
 from . import denoise
 from . import register
-from . import topseg
+from . import activity_segmentation
+from . import preprocessing
+from . import anatomical_segmentation
 from . import filtering
 from . import fusion
 from . import constants
+from . import main as anact
 
 __all__ = [
+    'io',
     'utils',
     'params',
-    'denoise',
     'register',
-    'topseg',
+    'activity_segmentation',
+    'preprocessing',
+    'anatomical_segmentation',
     'filtering',
     'fusion',
-    'constants'
+    'constants',
+    'anact'
 ]

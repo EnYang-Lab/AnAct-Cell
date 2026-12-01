@@ -71,6 +71,7 @@ def run_topseg_on_plane(
 
 def run_topseg(
     ref_img:    np.ndarray,
+    mask_img:   np.ndarray,
     mask_cell:  np.ndarray,
     min_size:   int,
     blur_sigma: float,
@@ -81,6 +82,7 @@ def run_topseg(
 
     if blur_sigma > 0.0:
         ref_img = sp.ndimage.gaussian_filter(ref_img, sigma=(0.0, blur_sigma, blur_sigma))
+    ref_img *= mask_img
 
     pfxn = partial(run_topseg_on_plane, ref_img=ref_img, mask_cell=mask_cell, min_size=min_size)
 
@@ -263,6 +265,8 @@ def run_suite2p_direct(
     ) -> None
 
     ops = params.anatomy.s2p_ops
+    ops['meanImg'] = params.ref_img
+
     ops = run_s2p(ops=ops)
     return
 
@@ -285,7 +289,7 @@ def segment_by_anatomy(
     anatomy_params = params.anatomy
 
     if anatomy_params.method == ANATOMY_METHODS.TOPSEG:
-        rois = run_topseg(ref_img, anatomy_params.roi_mask, anatomy_params.min_size, anatomy_params.blur_sigma)
+        rois = run_topseg(ref_img, params.mask_img, anatomy_params.roi_mask, anatomy_params.min_size, anatomy_params.blur_sigma)
 
         build_stat(params.output_dir, rois, anatomy_params.min_size, params.shape.Lz, params.dask.client)
 

@@ -100,6 +100,13 @@ def delete_memmap(
         raise e
     return
 
+def load_mask(
+    path: Path
+    ) -> np.ndarray:
+    with h5py.File(path, 'r') as file:
+        mask = file['volume_mask'][:]
+    return mask
+
 def save_fused_data(
     params:   Params,
     cells:    np.ndarray,
