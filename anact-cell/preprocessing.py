@@ -3,6 +3,7 @@ import h5py
 import skimage as ski
 import tifffile as tf
 import itertools as it
+import psfmodels as pm
 import mathplotlib as mpl
 import multiprocessing as mp
 import mathplotlib.pyplot as plt

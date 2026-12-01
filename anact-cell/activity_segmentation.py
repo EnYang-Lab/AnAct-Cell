@@ -1,3 +1,4 @@
+import voluseg
 import numpy as np
 
 from .io import load_mask
