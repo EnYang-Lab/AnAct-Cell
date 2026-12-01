@@ -311,6 +311,7 @@ default_dask_params = DaskParams(
 default_params = Params(
     input_dir   = DEFAULT_PATH,
     output_dir  = DEFAULT_PATH,
+    reg_dir     = DEFAULT_PATH,
     temp_dir    = DEFAULT_TEMP_PATH,
     temp_file   = DEFAULT_TEMP_FILE,
     output_file = DEFAULT_OUTPUT_FILE,

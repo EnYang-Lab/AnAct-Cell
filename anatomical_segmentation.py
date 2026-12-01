@@ -258,14 +258,32 @@ def create_combined(
     stat, ops, F, Fneu, spks, _, _, _, _, _ = combined(path / 'suite2p', save=True)
     return
 
+def run_suite2p_direct(
+    params: Params
+    ) -> None
+
+    ops = params.anatomy.s2p_ops
+    ops = run_s2p(ops=ops)
+    return
+
+def update_ops(
+    params: Params
+    ) -> Params:
+
+    ops  = np.load(path / 'ops.npy',  allow_pickle=True).item()
+    params.anatomy.s2p_ops = ops
+    return params
+
 def segment_by_anatomy(
     params: Params
     ) -> Params:
 
     params  = load_suite2p_params(params)
-    ref_img = params.ref_img.copy()
+    log.info('Anatomical parameters for Suite2p: %s', suite2p_params)
 
+    ref_img        = params.ref_img.copy()
     anatomy_params = params.anatomy
+
     if anatomy_params.method == ANATOMY_METHODS.TOPSEG:
         rois = run_topseg(ref_img, anatomy_params.roi_mask, anatomy_params.min_size, anatomy_params.blur_sigma)
 
@@ -278,18 +296,13 @@ def segment_by_anatomy(
         create_combined(params.output_dir)
 
     elif anatomy_params.method == ANATOMY_METHODS.CELLPOSE:
-        pass
+        run_suite2p_direct(params)
+        
     else:
         log.error("Anatomical segmentation method '%s' not recognized", params.anatomy.method)
         raise ValueError
 
-
-    log.info('Anatomical parameters for Suite2p: %s', suite2p_params)
-
-
-
-
-
-    params.anatomy           = suite2p_params
+    params = update_ops(params)
     params.anatomy_segmented = True
     return params
+

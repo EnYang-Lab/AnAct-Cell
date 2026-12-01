@@ -152,7 +152,6 @@ def load_suite2p_params(
         'combined':         True,
         'do_registration':  False,
         'roidetect':        False,
-        'do_detection':     False,
         'spikedetect':      True,
         'rerun_pipeline':   False,
         'allow_overlap':    True,

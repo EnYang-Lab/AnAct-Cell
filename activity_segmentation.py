@@ -22,6 +22,7 @@ def segment_by_activity(
     log.info('Cleaning cells')
     voluseg.step5_detect_cells(voluseg_params)
 
+    params.reg_dir            = params.output_dir / 'volumes' / '0'
     params.activity           = voluseg_params
     params.activity_segmented = True
     return params
