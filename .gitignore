@@ -1,0 +1,9 @@
+# Python cache
+__pycache__/
+
+# Venv
+.venv/
+
+# Builds
+build/
+dist/
