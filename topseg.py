@@ -79,58 +79,6 @@ Lt = None
 
 #================================| Functions |================================#
 
-def parse_metadata(metadata_path):
-    """Parse the ThorImageExperiment.xml metadata file to extract relevant details."""
-    global Lz, Lt, Ly, Lx, fps, stepSizeUM
-    try:
-        tree = ET.parse(metadata_path)
-        root = tree.getroot()
-
-        # Extract dimensions and parameters
-        Lz = int(root.find(".//ZStage").attrib["steps"]) + 1  # Include flyback slice
-        Lt = int(root.find(".//Timelapse").attrib["timepoints"])
-        Lx = int(root.find(".//LSM").attrib["pixelX"])
-        Ly = int(root.find(".//LSM").attrib["pixelY"])
-        n_channels = int(root.find(".//LSM").attrib.get("channels", "1"))  # Number of channels
-        fps = float(root.find(".//LSM").attrib["frameRate"])
-        stepSizeUM = int(root.find(".//ZStage").attrib["stepSizeUM"])
-
-        print(f"Metadata parsed: Lx={Lx}, Ly={Ly}, Lz={Lz}, "
-              f"Lt={Lt}, n_channels={n_channels}")
-        return n_channels, Lx, Ly, Lz, Lt
-    except Exception as e:
-        raise ValueError(f"Error parsing metadata file {metadata_path}: {e}")
-
-
-def load_raw_chunk(file_path, t_idx, dtype, shape, channel):
-    """
-    Load data for a specific channel and time point from the .raw file.
-    """
-    n_channels, Lx, Ly, Lz, Lt = shape
-    single_channel_size = Lx * Ly * Lz
-    single_time_size = single_channel_size * n_channels
-
-    if channel >= n_channels:
-        sys.exit(1)
-
-    offset = (t_idx * single_time_size + channel * single_channel_size) * np.dtype(dtype).itemsize
-    with open(file_path, 'rb') as f:
-        f.seek(offset)
-        data = np.fromfile(f, dtype=dtype, count=single_channel_size)
-
-    data = data.reshape((Lz, Ly, Lx))
-    return data[:-1, :, :]
-
-
-def process_single_volume(raw_path, h5_path, t_idx, dtype, shape, channel):
-    volume_data = load_raw_chunk(raw_path, t_idx, dtype, shape, channel)
-    with h5py.File(h5_path, 'w') as h5_file:
-        dset = h5_file.create_dataset('volume', data=volume_data, dtype=dtype)
-
-def process_time_point(t_idx, raw_path, h5_folder, dtype, shape, channels_to_process):
-    for channel in channels_to_process:
-        h5_path = h5_folder / f"timepoint_{t_idx:04d}_channel_{channel}.h5"
-        process_single_volume(raw_path, h5_path, t_idx, dtype, shape, channel)
 
 def register(unreg_dir):
     ifolder = os.path.join(parent_dir, unreg_dir)

@@ -4,6 +4,8 @@ import psfmodels as pm
 from pathlib import Path
 from types import SimpleNamespace
 from dask.distributed import Client
+
+from .utils import circle_mask
 from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, VSG_OPS, DEFAULT_PATH, DEFAULT_TEMP_PATH, TEMP_DATA_FILE, DEFAULT_OUTPUT_FILE, ANATOMY_METHODS
 from dataclasses import dataclass
 
@@ -73,11 +75,12 @@ class PreprocessingParams:
 
 @dataclass
 class AnatomyParams:
-    method:   str
-    diameter: float
-    min_size: int
-    max_fill: bool
-    s2p_ops:  dict | None
+    method:     str
+    diameter:   float
+    min_size:   int
+    blur_sigma: float
+    roi_mask:   np.ndarray
+    s2p_ops:    dict | None
 
 @dataclass
 class FilteringParams:
@@ -142,9 +145,6 @@ class Params:
     anatomy:       AnatomyParams
     activity:      dict 
     filtering:     FilteringParams
-
-    min_size: int
-    roi_mask: np.ndarray
 
     avg_img: np.ndarray | None
     ref_img: np.ndarray | None
@@ -222,7 +222,7 @@ class Params:
 default_registration_params = Registration_Params(
     registration = 'high',
     planes_pad   = 6,
-    ants_ops     = {}
+    ops_ants     = {}
 )
 
 default_thresholding_params = ThresholdingParams(
@@ -292,11 +292,12 @@ for key in _default_activity_params:
     default_activity_params[key] = _default_activity_params[key]
 
 default_anatomy_params = AnatomyParams(
-    method   = ANATOMY_METHODS.CELLPOSE,
-    diameter = 5,
-    min_size = 5,
-    max_fill = False,
-    s2p_ops  = S2P_OPS
+    method     = ANATOMY_METHODS.CELLPOSE,
+    diameter   = 5,
+    min_size   = 5,
+    blur_sigma = 0.0,
+    roi_mask   = circle_mask(5).astype(np.uint8),
+    s2p_ops    = S2P_OPS
 )
 
 default_dask_params = DaskParams(

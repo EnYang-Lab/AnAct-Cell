@@ -1,5 +1,6 @@
 import h5py
 import logging
+import voluseg
 
 import numpy as np
 import tifffile as tf
@@ -104,3 +105,33 @@ def format_time(
     else:
         return f"{secs:.2f}s"
 
+def load_voluseg_params(
+    params: Params
+    ) -> dict:
+
+    voluseg_params = voluseg.step0_define_parameters(
+        dir_input    = params.input_dir,
+        dir_output   = params.output_dir,
+        registration = params.registration.mode,
+        planes_pad   = params.registration.planes_pad,
+        opts_ants    = params.registration.ops_ants,
+
+        diam_cell    = params.anatomy.diameter,
+        res_z        = params.resolution.Rz,
+        res_y        = params.resolution.Ry,
+        res_x        = params.resolution.Rx,
+        f_volume     = params.resolution.fps
+    )
+    for key, val in params.activity.keys():
+        voluseg_params[key] = val
+
+    voluseg_params = voluseg.load_parameters(voluseg_params)
+
+    dask_params = params.dask
+    voluseg_params['dask_config'] = {
+        'n_workers':          dask_params.n_workers,
+        'n_cores_per_worker': dask_params.n_cores_per_worker,
+        'memory_limit':       dask_params.memory_limit,
+        'cluster_type':       dask_params.cluster_type
+    }
+    return voluseg_params

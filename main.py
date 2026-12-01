@@ -38,7 +38,6 @@ def run_pipeline(
     params.summarize()
 
     log.info('>>> Starting registeration step <<<')
-    params.dask.init_client()
     params = register(params)
 
     log.info('>>> Starting activity-guided segmentation step <<<')
