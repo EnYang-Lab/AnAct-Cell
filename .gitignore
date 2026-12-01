@@ -1,9 +1,12 @@
 # Python cache
 __pycache__/
+*.py[cod]
 
 # Venv
 .venv/
+venv/
 
 # Builds
 build/
 dist/
+*.egg-info/
