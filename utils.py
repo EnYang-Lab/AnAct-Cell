@@ -135,3 +135,40 @@ def load_voluseg_params(
         'cluster_type':       dask_params.cluster_type
     }
     return voluseg_params
+
+def load_suite2p_params(
+    params: Params
+    ) -> Params:
+
+    ops = params.anatomy.s2p_ops
+    updates = {
+        'data_path':    params.input_dir,
+        'save_path0':   params.ouptut_dir,
+        'fast_disk':    params.ouptut_dir,
+        'reg_file':     params.ouptut_dir,
+        'ops_path':     params.ouptut_dir,
+
+        'delete_bin':       False,
+        'combined':         True,
+        'do_registration':  False,
+        'roidetect':        False,
+        'do_detection':     False,
+        'spikedetect':      True,
+        'rerun_pipeline':   False,
+        'allow_overlap':    True,
+        'sparse_mode':      False,
+
+        'nframes':    params.shape.Lt,
+        'nplanes':    params.shape.Lz,
+        'Ly':         params.shape.Ly,
+        'Lx':         params.shape.Lx,
+        'fs':         params.resolution.fps,
+        'yrange':     np.array([0, Ly]),
+        'xrange':     np.array([0, Lx]),
+        'batch_size': params.b_size,
+        'diameter':   params.anatomy.diameter
+    }
+
+    ops.update(updates)
+    return params
+

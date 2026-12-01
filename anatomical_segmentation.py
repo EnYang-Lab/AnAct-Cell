@@ -9,8 +9,11 @@ import itertools as it
 from tqdm import tqdm
 from functools import partial
 from dask.distributed import Client
+from suite2p.io import combined
+from suite2p.extraction import enhanced_mean_image, preprocess, oasis
+from suite2p.classfication import classify, builtin_classfile
 
-from .utils import norm_u16
+from .utils import norm_u16, load_suite2p_params
 from .params import Params
 from .constants import ANATOMY_METHODS
 
@@ -161,44 +164,118 @@ def build_stat(
     return 
 
 def build_ops_on_plane(
-    path:   Path,
-    ops:    dict,
-    z:      int
+    path:    Path,
+    avg_img: np.ndarray,
+    ops:     dict,
+    z:       int
     ) -> None:
 
+    path = path / 'suite2p' / f'plane{z}'
 
+    ops['save_path']    = path
+    ops['ops_path']     = path / 'ops.npy'
+    ops['reg_file']     = path / 'data.bin'
+    ops['input_format'] = 'binary'
+    ops['meanImg']      = avg_img[z,:,:]
 
+    with open(path / 'ops.npy', 'wb') as file:
+        np.save(file, ops)
+        file.flush()
     return
 
 def build_ops(
-    path:   Path,
-    ops:    dict,
-    Lz:     int,
-    client: Client,
+    path:    Path,
+    avg_img: np.ndarray,
+    ops:     dict,
+    Lz:      int,
+    client:  Client,
     ) -> None:
 
-    pfxn = partial(build_ops_on_plane, path=path)
+    pfxn = partial(build_ops_on_plane, path=path, avg_img=avg_img, ops=ops)
 
     jobs = client.map(pfxn, range(Lz))
     for result in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building ops.npy files')):
         pass
     return 
 
+def run_suite2p_on_plane(
+    path: Path,
+    z:    int
+    ) -> None:
+
+    path = path / 'suite2p' / f'plane{z}'
+    ops  = np.load(path / 'ops.npy',  allow_pickle=True)
+    stat = np.load(path / 'stat.npy', allow_pickle=True)
+
+    stat, F, Fneu, _, _ = create_masks.and_extract(ops=ops, stat=stat)
+    np.save(path / 'stat.npy', stat)
+    np.save(path / 'F.npy',    F)
+    np.save(path / 'Fneu.npy', Fneu)
+
+    iscell = classify(stat=stat, classfile=builtin_classfile)
+    np.save(path / 'iscell.npy', iscell)
+
+    dF = F.copy() - ops['neucoeff'] * Fneu
+    dF = preproccess(
+        F=dF,
+        baseline=ops['baseline'],
+        win_baseline=ops['win_baseline'],
+        sig_baseline=ops['sig_baseline'],
+        fs=ops['fs'],
+        prctile_baseline=ops['prctile_basline']
+    )
+
+    spks = oasis(
+        f=dF,
+        batch_size=ops['batch_size'],
+        tau=ops['tau'],
+        fs=ops['fs']
+    )
+    np.save(path / 'spks.npy', spks)
+
+    ops = enhanced_mean_image(ops=ops)
+    np.save(path / 'ops.npy', allow_pickle=True)
+    return
+
+def run_suite2p(
+    path:   Path,
+    Lz:     int
+    client: Client,
+    ) -> None:
+
+    pfxn = partial(run_suite2p_on_plane, path=path)
+
+    jobs = client.map(pfxn, range(Lz))
+    for result in tqdm(as_completed(jobs), total=Lz, desc=format_log('Running Suite2p on planes')):
+        pass
+    return
+
+def create_combined(
+    path: Path
+    ) -> None:
+
+    log.info('Creating combined directory')
+    stat, ops, F, Fneu, spks, _, _, _, _, _ = combined(path / 'suite2p', save=True)
+    return
+
 def segment_by_anatomy(
     params: Params
     ) -> Params:
 
+    params  = load_suite2p_params(params)
     ref_img = params.ref_img.copy()
-    anatomy_params = params.anatomy
 
+    anatomy_params = params.anatomy
     if anatomy_params.method == ANATOMY_METHODS.TOPSEG:
         rois = run_topseg(ref_img, anatomy_params.roi_mask, anatomy_params.min_size, anatomy_params.blur_sigma)
 
         build_stat(params.output_dir, rois, anatomy_params.min_size, params.shape.Lz, params.dask.client)
 
-        build_ops()
+        build_ops(params.output_dir, params.avg_img, anatomy_params.s2p_ops, params.shape.Lz, params.dask.client)
 
+        run_suite2p(params.output_dir, params.shape.Lz, params.dask.client)
 
+        create_combined(params.output_dir)
 
     elif anatomy_params.method == ANATOMY_METHODS.CELLPOSE:
         pass

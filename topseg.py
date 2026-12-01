@@ -18,10 +18,7 @@ from tqdm                   import tqdm
 from dask                   import delayed
 from pathlib                import Path
 from suite2p.io             import combined
-from suite2p.io.h5          import h5py_to_binary
-from suite2p.io.tiff        import tiff_to_binary
 from suite2p.run_s2p        import run_s2p, default_ops
-from suite2p.detection      import detect
 from suite2p.extraction     import create_masks_and_extract, enhanced_mean_image, preprocess, oasis
 from suite2p.classification import classify, builtin_classfile
 from matplotlib.colors      import LogNorm

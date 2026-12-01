@@ -302,7 +302,6 @@ default_anatomy_params = AnatomyParams(
 
 default_dask_params = DaskParams(
     client             = Client(),
-    address            = ''
     n_workers          = 64,
     n_cores_per_worker = 2,
     memory_limit       = '8GB',
