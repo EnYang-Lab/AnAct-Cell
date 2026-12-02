@@ -2,7 +2,8 @@ import logging
 import voluseg
 
 from pathlib import Path
-from .utils import load_voluseg_params
+
+from .io import load_voluseg_params
 from .params import Params
 
 

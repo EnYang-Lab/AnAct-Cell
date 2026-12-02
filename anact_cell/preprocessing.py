@@ -42,7 +42,7 @@ def preprocess_data(
 ####################################################################################################
 
 def scan_intensities(
-    filepath: Path
+    filepath: Path,
     steps:    list[int]
     ) -> list, list, list, list:
 

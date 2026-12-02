@@ -9,6 +9,7 @@ from tqdm import tqdm
 from pathlib import Path
 
 from .utils import format_log
+from .params import Params
 from .constants import EXTS
 
 
@@ -39,7 +40,7 @@ def read_npy(
     
 def read_file(
     filepath: Path,
-    ) -> np.ndarray
+    ) -> np.ndarray:
 
     if filepath.suffix in [EXTS.H5, EXTS.HDF5]:
         return read_h5(filepath, params.data_key)
@@ -77,7 +78,7 @@ def copy_to_memmap(
     return 
 
 def load_memmap(
-    params: Params
+    params: Params,
     readonly=True
     ) -> np.memmap:
 
@@ -107,6 +108,72 @@ def load_mask(
         mask = file['volume_mask'][:]
     return mask
 
+def load_suite2p_params(
+    params: Params
+    ) -> Params:
+
+    ops = params.anatomy.s2p_ops
+    updates = {
+        'data_path':    params.input_dir,
+        'save_path0':   params.ouptut_dir,
+        'fast_disk':    params.ouptut_dir,
+        'reg_file':     params.ouptut_dir,
+        'ops_path':     params.ouptut_dir,
+
+        'delete_bin':       False,
+        'combined':         True,
+        'do_registration':  False,
+        'roidetect':        False,
+        'spikedetect':      True,
+        'rerun_pipeline':   False,
+        'allow_overlap':    True,
+        'sparse_mode':      False,
+
+        'nframes':    params.shape.Lt,
+        'nplanes':    params.shape.Lz,
+        'Ly':         params.shape.Ly,
+        'Lx':         params.shape.Lx,
+        'fs':         params.resolution.fps,
+        'yrange':     np.array([0, Ly]),
+        'xrange':     np.array([0, Lx]),
+        'batch_size': params.b_size,
+        'diameter':   params.anatomy.diameter
+    }
+
+    ops.update(updates)
+    return params
+
+def load_voluseg_params(
+    params: Params
+    ) -> dict:
+
+    voluseg_params = voluseg.step0_define_parameters(
+        dir_input    = params.input_dir,
+        dir_output   = params.output_dir,
+        registration = params.registration.mode,
+        planes_pad   = params.registration.planes_pad,
+        opts_ants    = params.registration.ops_ants,
+
+        diam_cell    = params.anatomy.diameter,
+        res_z        = params.resolution.Rz,
+        res_y        = params.resolution.Ry,
+        res_x        = params.resolution.Rx,
+        f_volume     = params.resolution.fps
+    )
+    for key, val in params.activity.keys():
+        voluseg_params[key] = val
+
+    voluseg_params = voluseg.load_parameters(voluseg_params)
+
+    dask_params = params.dask
+    voluseg_params['dask_config'] = {
+        'n_workers':          dask_params.n_workers,
+        'n_cores_per_worker': dask_params.n_cores_per_worker,
+        'memory_limit':       dask_params.memory_limit,
+        'cluster_type':       dask_params.cluster_type
+    }
+    return voluseg_params
+
 def save_fused_data(
     params:   Params,
     cells:    np.ndarray,
@@ -114,7 +181,7 @@ def save_fused_data(
     anat_ids: np.ndarray,
     act_ids:  np.ndarray,
     avg_img:  np.ndarray
-    ) -> None
+    ) -> None:
 
     fps, Lt, Lz, Ly, Lx = params.resolution.unpack()
     Lt, Lz, Ly, Lx = params.shape.unpack()

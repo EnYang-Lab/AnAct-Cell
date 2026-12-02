@@ -270,7 +270,7 @@ default_filtering_params = FilteringParams(
 
     kernel_width             = 11,
     normalization_percentile = (1, 99),
-    anatomy_weights:         = (0.8, 0.2),
+    anatomy_weights          = (0.8, 0.2),
     anatomy_percentile       = 55,
 
     voxels_range   = (50, 500),

@@ -13,7 +13,8 @@ from suite2p.io import combined
 from suite2p.extraction import enhanced_mean_image, preprocess, oasis
 from suite2p.classfication import classify, builtin_classfile
 
-from .utils import norm_u16, load_suite2p_params
+from .io import load_suite2p_params
+from .utils import norm_u16
 from .params import Params
 from .constants import ANATOMY_METHODS
 
@@ -262,7 +263,7 @@ def create_combined(
 
 def run_suite2p_direct(
     params: Params
-    ) -> None
+    ) -> None:
 
     ops = params.anatomy.s2p_ops
     ops['meanImg'] = params.ref_img

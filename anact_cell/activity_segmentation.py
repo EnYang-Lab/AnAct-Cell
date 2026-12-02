@@ -1,8 +1,7 @@
 import voluseg
 import numpy as np
 
-from .io import load_mask
-from .utils import load_voluseg_params
+from .io import load_mask, load_voluseg_params
 from .params import Params
 
 log = logging.getLogger(__name__)

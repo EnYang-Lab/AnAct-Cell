@@ -63,7 +63,7 @@ def filter_cells(
     diameter_range: tuple[float, float],
     min_roundness:  float,
     min_convexity:  float
-    ) -> list[int]
+    ) -> list[int]:
 
     Rz, Ry, Rx = res
     min_dims, max_dims = scale_range(diameter_range, res)

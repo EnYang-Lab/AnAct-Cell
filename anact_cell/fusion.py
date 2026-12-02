@@ -9,7 +9,7 @@ from tqdm import tqdm
 from pathlib import Path
 from functools import partial
 
-from .io import save_fused_data
+from .io import load_suite2p_data, load_voluseg_data, save_fused_data
 from .utils import pnorm
 from .params import Params
 from .filtering import local_standard_deviation, filter_cells
