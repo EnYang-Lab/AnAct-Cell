@@ -1,7 +1,7 @@
 import os
-import h5py
 import logging
 
+import h5py as hp
 import numpy as np
 import tifffile as tf
 
@@ -20,7 +20,7 @@ def read_h5(
     data_key: str
     ) -> np.ndarray:
 
-    with h5py.File(filepath, 'r') as file:
+    with hp.File(filepath, 'r') as file:
         data = file[data_key][:]
     return np.array(data)
 
@@ -104,9 +104,55 @@ def delete_memmap(
 def load_mask(
     path: Path
     ) -> np.ndarray:
-    with h5py.File(path, 'r') as file:
+    with hp.File(path, 'r') as file:
         mask = file['volume_mask'][:]
     return mask
+
+def load_suite2p_data(
+    params: Params
+    ) -> tuple[np.ndarray, np.ndarray, int]:
+
+    path = params.output_dir / 'suite2p' / 'combined'
+
+    cell_locations = np.load(path / 'stat.npy', allow_pickle=True)
+    cell_traces    = np.load(path / 'F.npy',    allow_pickle=True).astype(np.float32)
+    s2p_ops        = np.load(path / 'ops.npy',  allow_pickle=True)
+
+    Lt, Lz, Ly, Lx = params.shape.unpack()
+    if not all(Lt == cell_traces.shape[1], Lz == ops['nplanes'], Ly == ops['Ly'], Lx == ops['Lx']):
+        log.error('Suite2p output data does not match shape of input data')
+        raise ValueError
+    Lc = cell_traces.shape[0]
+
+    rois = -1 * np.ones((Lz,Ly,Lx), np.int64)
+    for c in range(Lc):
+        ypix = cell_locations[c]['ypix']
+        xpix = cell_locations[c]['xpix']
+        zloc = cell_locations[c].get('iplane', 0)
+        if not len(ypix) == len(xpix):
+            log.error('Malformed ROI has unequal ypix and xpix')
+            raise ValueError
+
+        for i in range(len(ypix)):
+            rois[zloc, divmod(ypix[i], Ly)[1], divmod(xpix[i], Lx)[1]] = c
+    return rois, cell_traces, Lc
+
+def load_voluseg_data(
+    params: Params
+    ) -> tuple[np.ndarray, np.ndarray, int]:
+
+    path = params.output_dir
+
+    with hp.File(path / 'cells0_clean.hdf5', 'r') as file:
+        rois        = file['volume_id'][:].T.astype(np.int64)
+        cell_traces = file['cell_timeseries_raw'][:].astype(np.float32)
+
+    Lt, Lz, Ly, Lx = params.shape.unpack()
+    if not all(Lt == cell_traces.shape[1], Lz == rois.shape[0], Ly == rois.shape[1], Lx == rois.shape[2]):
+        log.error('VoluSeg output data does not match shape of input data')
+        raise ValueError
+    Lc = cell_traces.shape[0]
+    return rois, cell_traces, Lc
 
 def load_suite2p_params(
     params: Params
@@ -151,10 +197,11 @@ def load_voluseg_params(
         dir_input    = params.input_dir,
         dir_output   = params.output_dir,
         registration = params.registration.mode,
+        save_volume  = params.registration.save_volume,
         planes_pad   = params.registration.planes_pad,
         opts_ants    = params.registration.ops_ants,
 
-        diam_cell    = params.anatomy.diameter,
+        diam_cell    = params.anatomy.diameter * (params.resolution.Rx + params.resolution.Ry) / 2,
         res_z        = params.resolution.Rz,
         res_y        = params.resolution.Ry,
         res_x        = params.resolution.Rx,
@@ -179,8 +226,7 @@ def save_fused_data(
     cells:    np.ndarray,
     traces:   np.ndarray,
     anat_ids: np.ndarray,
-    act_ids:  np.ndarray,
-    avg_img:  np.ndarray
+    act_ids:  np.ndarray
     ) -> None:
 
     fps, Lt, Lz, Ly, Lx = params.resolution.unpack()
@@ -197,8 +243,8 @@ def save_fused_data(
         file.create_dataset('shape',      data=np.array([FLc, SLc, VLc, Lt, Lz, Ly, Lx], dtype=np.int64))
         file.create_dataset('resolution', data=np.array([               Rt, Rz, Ry, Rx], dtype=np.float64))
 
-        file.create_dataset('ref_img', data=params.ref_img)
-        file.create_dataset('avg_img', data=avg_img)
+        file.create_dataset('ref_img',  data=params.ref_img)
+        file.create_dataset('mean_img', data=params.mean_img)
 
         file.create_dataset('anat_ids', data=anat_ids)
         file.create_dataset('act_ids',  data=act_ids)

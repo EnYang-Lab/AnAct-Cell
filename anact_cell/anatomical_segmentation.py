@@ -7,14 +7,15 @@ import scipy as sp
 import itertools as it
 
 from tqdm import tqdm
+from pathlib import Path
 from functools import partial
 from dask.distributed import Client
 from suite2p.io import combined
 from suite2p.extraction import enhanced_mean_image, preprocess, oasis
-from suite2p.classfication import classify, builtin_classfile
+from suite2p.classification import classify, builtin_classfile
 
 from .io import load_suite2p_params
-from .utils import norm_u16
+from .utils import norm_uint16
 from .params import Params
 from .constants import ANATOMY_METHODS
 
@@ -23,7 +24,7 @@ def run_topseg_on_plane(
     mask_cell: np.ndarray,
     min_size:  int,
     z:         int
-    ) -> np.ndarray, int:
+    ) -> tuple[np.ndarray, int]:
     
     r     = mask_cell.shape[0] // 2
     data  = norm_uint16(ref_img[z,:,:]) 
@@ -114,7 +115,7 @@ def build_stat_on_plane(
     z:        int
     ) -> None:
 
-    rois = [z,:,:]
+    rois = rois[z,:,:]
     stat = []
     for i in np.unqiue(rois):
         if i <= 0:
@@ -167,10 +168,10 @@ def build_stat(
     return 
 
 def build_ops_on_plane(
-    path:    Path,
-    avg_img: np.ndarray,
-    ops:     dict,
-    z:       int
+    path:     Path,
+    mean_img: np.ndarray,
+    ops:      dict,
+    z:        int
     ) -> None:
 
     path = path / 'suite2p' / f'plane{z}'
@@ -179,7 +180,7 @@ def build_ops_on_plane(
     ops['ops_path']     = path / 'ops.npy'
     ops['reg_file']     = path / 'data.bin'
     ops['input_format'] = 'binary'
-    ops['meanImg']      = avg_img[z,:,:]
+    ops['meanImg']      = mean_img[z,:,:]
 
     with open(path / 'ops.npy', 'wb') as file:
         np.save(file, ops)
@@ -187,14 +188,14 @@ def build_ops_on_plane(
     return
 
 def build_ops(
-    path:    Path,
-    avg_img: np.ndarray,
-    ops:     dict,
-    Lz:      int,
-    client:  Client,
+    path:     Path,
+    mean_img: np.ndarray,
+    ops:      dict,
+    Lz:       int,
+    client:   Client,
     ) -> None:
 
-    pfxn = partial(build_ops_on_plane, path=path, avg_img=avg_img, ops=ops)
+    pfxn = partial(build_ops_on_plane, path=path, mean_img=mean_img, ops=ops)
 
     jobs = client.map(pfxn, range(Lz))
     for result in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building ops.npy files')):
@@ -242,7 +243,7 @@ def run_suite2p_on_plane(
 
 def run_suite2p(
     path:   Path,
-    Lz:     int
+    Lz:     int,
     client: Client,
     ) -> None:
 
@@ -283,6 +284,9 @@ def segment_by_anatomy(
     params: Params
     ) -> Params:
 
+    if params.anatomy_segmented and params.skip_completed:
+        return params
+
     params  = load_suite2p_params(params)
     log.info('Anatomical parameters for Suite2p: %s', suite2p_params)
 
@@ -294,7 +298,7 @@ def segment_by_anatomy(
 
         build_stat(params.output_dir, rois, anatomy_params.min_size, params.shape.Lz, params.dask.client)
 
-        build_ops(params.output_dir, params.avg_img, anatomy_params.s2p_ops, params.shape.Lz, params.dask.client)
+        build_ops(params.output_dir, params.mean_img, anatomy_params.s2p_ops, params.shape.Lz, params.dask.client)
 
         run_suite2p(params.output_dir, params.shape.Lz, params.dask.client)
 

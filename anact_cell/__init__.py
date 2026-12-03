@@ -1,7 +1,6 @@
 from . import io
 from . import utils
 from . import params
-from . import denoise
 from . import register
 from . import activity_segmentation
 from . import preprocessing

@@ -31,6 +31,7 @@ def run_pipeline(
     ) -> None:
 
     t0 = time.time()
+    params.dask.init_client()
     params.validate()
     params.preset_tuning()
 

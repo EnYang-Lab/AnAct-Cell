@@ -9,10 +9,10 @@ from tqdm import tqdm
 from pathlib import Path
 from functools import partial
 
-from .io import load_suite2p_data, load_voluseg_data, save_fused_data
-from .utils import pnorm
+from .io import load_suite2p_data, load_voluseg_data, load_mask, save_fused_data
 from .params import Params
 from .filtering import local_standard_deviation, filter_cells
+from .constants import ANATOMICAL_IMG_TYPES
 
 log = logging.getLogger(__name__)
 
@@ -21,17 +21,21 @@ def filter_and_fuse(
     params: Params
     ) -> Params:
 
-    Vcells, Vtraces, Vimg, Vshape       = load_voluseg_data(params.input_dir)
-    Scells, Straces, Simg, Sshape, Sops = load_suite2p_data(params.input_dir)
+    Vcells, Vtraces, VLc = load_voluseg_data(params)
+    Scells, Straces, SLc = load_suite2p_data(params)
 
-    VLc = Vshape[0]
-    SLc = Sshape[0]
+    if fusion.filtering.anatomical_img == ANATOMICAL_IMG_TYPES.REF_IMG:
+        img = params.ref_img
+    elif fusion.filtering.anatomical_img == ANATOMICAL_IMG_TYPES.MEAN_IMG:
+        img = params.mean_img
+    else:
+        log.error("Anatomical image type '%s' not recognized", params.filtering.anatomical_img)
+        raise ValueError
 
     if params.filtering.anatomy_filtering:
         if params.filtering_params.force_activity_mask:
             log.info('Removing anatomically-derived cells outside of activity mask')
-            with hp.File(params.input_dir / 'volume0.hdf5', 'r') as file:
-                Vmask = file['volume_mask'][:]
+            Vmask = load_mask(params.output_dir / 'volume0.hdf5')
 
             Scells[~Vmask] = Srois.min()
             Scells, keep, _ = adjust_cells(Scells)
@@ -41,7 +45,7 @@ def filter_and_fuse(
             del Vmask, keep, _
         
         batches = it.batched(range(SLc), params.b_size)
-        pfxn = (
+        pfxn = partial(
             filter_cells,
             cells=Scells,
             res=params.resolution.unpack()[1:],
@@ -68,10 +72,10 @@ def filter_and_fuse(
     if params.filtering_params.activity_filtering:
         if params.filtering_params.force_anatomy_mask:
             log.info('Removing activity-derived cells outside of anatomical mask')
-            pfxn = (
+            pfxn = partial(
                 local_standard_deviation,
                 w=params.filtering.kernel_width,
-                vol=Vimg
+                vol=img
             )
 
             anat_img = np.empty(params.shape.unpack()[1:], bool)
@@ -81,7 +85,7 @@ def filter_and_fuse(
                 anat_img[z,:,:] = plane
             
             p1, p2   = params.filtering.normalization_percentile
-            norm_img = pnormalize(Vimg,     p1, p2, clip=True)
+            norm_img = pnormalize(img,      p1, p2, clip=True)
             anat_img = pnormalize(anat_img, p1, p2, clip=True)
 
             w1, w2   = params.filtering.anatomy_weights
@@ -96,7 +100,7 @@ def filter_and_fuse(
             del pfxn, jobs, p1, p2, w1, w2, norm_img, anat_img, mask, _
 
         batches = it.batched(range(VLc), params.b_size)
-        pfxn = (
+        pfxn = partial(
             filter_cells,
             cells=Vcells,
             res=params.resolution.unpack()[1:],
@@ -112,7 +116,8 @@ def filter_and_fuse(
             remove.extend(result)
 
         Vcells = remove_cells(Vcells, remove)
-        Vcells, keep, _ = adjust_cells(Vcells) Vtraces = Vtraces[keep,:]
+        Vcells, keep, _ = adjust_cells(Vcells)
+        Vtraces = Vtraces[keep,:]
         VLc = len(keep)
         log.info('Removed %s activity-derived cells (VLc): %s', len(_), VLc)
         del batches, pfxn, jobs, remove, keep, _
@@ -146,7 +151,7 @@ def filter_and_fuse(
     act_ids  = np.arange(0, VLc)
     anat_ids = np.arange(FLc - SLc, FLc)
 
-    save_fused_data(params, Fcells, Ftraces, anat_ids, act_ids, Vimg)
+    save_fused_data(params, Fcells, Ftraces, anat_ids, act_ids)
     log.info("Fused segmentation results saved to '%s'", params.output_dir / params.output_file)
 
     params.cells_fused = True

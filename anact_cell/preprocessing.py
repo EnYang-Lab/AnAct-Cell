@@ -1,19 +1,20 @@
 import h5py
 
+import numpy as np
 import skimage as ski
 import tifffile as tf
 import itertools as it
 import psfmodels as pm
-import mathplotlib as mpl
+import matplotlib as mpl
 import multiprocessing as mp
-import mathplotlib.pyplot as plt
+import matplotlib.pyplot as plt
 
 from tqdm import tqdm
 from pathlib import Path
 from functools import partial
 
-from .io import load_memmap, copy_to_memmap 
-from .utils import read_file, read_dims, format_log
+from .io import read_file, read_dims, load_memmap, copy_to_memmap 
+from .utils import format_log
 from .params import Params
 from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE, REF_IMG_FILE
 
@@ -23,7 +24,7 @@ from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_M
 
 def preprocess_data(
     params: Params
-    ) -> params:
+    ) -> Params:
 
     if params.preprocessed and params.skip_completed:
         return params
@@ -44,7 +45,7 @@ def preprocess_data(
 def scan_intensities(
     filepath: Path,
     steps:    list[int]
-    ) -> list, list, list, list:
+    ) -> tuple[list, list, list, list]:
 
     data = read_file(filepath).ravel()
     means, stdvs, hists, edges = [], [], [], []
@@ -60,7 +61,7 @@ def scan_intensities(
 
 def batch_scan(
     filepaths: list[Path],
-    steps:     list[int]
+    steps:     list[int],
     indices:   list[int]
     ) -> list:
 
@@ -109,7 +110,7 @@ def graph_distributions(
                     color='green',
                     marker='-',
                     s=0.25,
-                    edgecolor='none'
+                    edgecolor='none',
                     alpha=0.25*thresholding_params.thresholds[j]
                 )
 
@@ -119,7 +120,7 @@ def graph_distributions(
     return
 
 def find_clip_threshold(
-    params: Params = params,
+    params: Params
     ) -> float:
 
     files = sorted([f for f in params.input_dir if f.suffix == params.filetype])
@@ -171,7 +172,7 @@ def clip_background(
 
 def ref_from_memmap(
     params: Params
-    ) -> params:
+    ) -> Params:
 
     if isinstance(params.ref_img, np.ndarray) and params.skip_completed:
         return params.ref_img
@@ -218,7 +219,7 @@ def find_mask_index(
 def mask_background(
     mask_indx: int,
     params: Params
-    ) -> Params
+    ) -> Params:
 
     if isinstance(params.ref_img, np.ndarray) and params.skip_completed:
         ref_img = params.ref_img
@@ -352,7 +353,7 @@ def contrast(
     img:         np.ndarray,
     size:        int,
     limit:       float,
-    nbins:       int
+    nbins:       int,
     percentiles: tuple[float,float]
     ) -> np.ndarray:
 
@@ -396,7 +397,7 @@ def preprocess_1p_data(
     psf_params.psf    = psf
     psf_params.source = source
 
-    ref_img = params.avg_img.copy()
+    ref_img = params.mean_img.copy()
     ref_img = low_pass_filter(ref_img, low_pass_params.coef, low_pass_params.sigma) 
     ref_img = deconvolve(ref_img, psf, deconvolve_params.niter)
     ref_img = contrast(ref_img, contrast_params.size, contrast_params.limit, contrast_params.nbins, contrast_params.percentiles)

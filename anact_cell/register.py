@@ -14,9 +14,12 @@ def register(
     params: Params
     ) -> Params:
 
+    if params.registered and params.skip_completed:
+        return params
+
     voluseg_params = load_voluseg_params(params)
 
-    client = voluseg.configure_dask_from_parameters(voluseg_params)
+    client = voluseg.configure_dask_from_parameters(voluseg_params, force_new=False)
     log.info('Registration parameters for VoluSeg: %s', voluseg_params)
     
     log.info('Processing images')

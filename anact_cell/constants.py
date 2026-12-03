@@ -1,6 +1,5 @@
 from pathlib import Path
 from suite2p.run_s2p import default_ops
-from voluseg._tools.parameters_models import ParametersModel
 
 DEFAULT_PATH      = Path.cwd()
 DEFAULT_TEMP_PATH = Path('/tmp/anact-cell')
@@ -57,7 +56,12 @@ class _ANATOMY_METHODS:
         return self.CELLPOSE, self.TOPSEG
 ANATOMY_METHODS = _ANATOMY_METHODS()
 
-S2P_OPS = default_ops()
+class _ANATOMICAL_IMG_TYPES:
+    REF_IMG  = 'ref_img'
+    MEAN_IMG = 'mean_img'
+    def list(self):
+        return self.REF_IMG, self.MEAN_IMG
+ANATOMICAL_IMG_TYPES = _ANATOMICAL_IMG_TYPES()
 
-VSG_OPS = ParametersModel(input_dirs=DEFAULT_PATH, dir_output=DEFAULT_PATH)
+S2P_OPS = default_ops()
 

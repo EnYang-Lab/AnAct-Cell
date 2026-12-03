@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from dask.distributed import Client
 
 from .utils import circle_mask
-from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, VSG_OPS, DEFAULT_PATH, DEFAULT_TEMP_PATH, TEMP_DATA_FILE, DEFAULT_OUTPUT_FILE, ANATOMY_METHODS
+from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, DEFAULT_PATH, DEFAULT_TEMP_PATH, DEFAULT_TEMP_FILE, DEFAULT_OUTPUT_FILE, ANATOMY_METHODS, ANATOMICAL_IMG_TYPES
 from dataclasses import dataclass
 
 
@@ -61,17 +61,16 @@ class ContrastParams:
 @dataclass
 class RegistrationParams:
     registration: str
+    save_volume:  bool
     planes_pad:   int
-    ants_ops:     float
+    ops_ants:     float
 
 @dataclass
 class PreprocessingParams:
-    steps:      list[int]
-    thresholds: list[float]
-    mask_step:  float
-    low_pass:   LowPassParams
-    deconvolve: DeconvolveParams
-    contrast:   ContrastParams
+    thresholding: ThresholdingParams
+    low_pass:     LowPassParams
+    deconvolve:   DeconvolveParams
+    contrast:     ContrastParams
 
 @dataclass
 class AnatomyParams:
@@ -105,16 +104,21 @@ class FilteringParams:
 
 @dataclass
 class DaskParams:
-    client:             Client
+    client:             Client | None
     n_workers:          int
     n_cores_per_worker: int
     memory_limit:       str
     cluster_type:       str
 
+    def init_client(self):
+        self.client = Client()
+        return
+
 @dataclass
 class Params:
     input_dir:   Path
     output_dir:  Path
+    reg_dir:     Path
     temp_dir:    Path
     temp_file:   str
     output_file: str
@@ -122,15 +126,15 @@ class Params:
     filetype:   str
     data_key:   str
     data_dtype: str
-    data_shape: Shape
+    shape:      Shape
+    resolution: Resolution
 
     microscope: str
     label_type: str
+    tuning:     bool
 
     dask:      DaskParams
     b_size:    int
-
-    optimize:  bool
 
     skip_completed:     bool
     registered:         bool
@@ -146,8 +150,9 @@ class Params:
     activity:      dict 
     filtering:     FilteringParams
 
-    avg_img: np.ndarray | None
-    ref_img: np.ndarray | None
+    ref_img:  np.ndarray | None
+    mean_img: np.ndarray | None
+    mask_img: np.ndarray | None
 
     def validate(self):
         if isinstance(self.input_dir, str):
@@ -175,6 +180,14 @@ class Params:
 
         if self.microscope not in MICROSCOPES.list():
             log.error("Microscopy type '%s' not recognized", self.microscope)
+            raise ValueError
+
+        if self.anatomy.method not in ANATOMY_METHODS.list():
+            log.error("Anatomy method '%s' not recognized", self.anatomy.method)
+            raise ValueError
+
+        if self.filtering.anatomical_img not in ANATOMICAL_IMG_TYPES.list():
+            log.error("Anatomical image type '%s' not recognized", self.filtering.anatomical_img)
             raise ValueError
 
         if isinstance(self.preprocessing.psf.psf, np.ndarray):
@@ -219,8 +232,9 @@ class Params:
 ####################################################################################################
 
 
-default_registration_params = Registration_Params(
+default_registration_params = RegistrationParams(
     registration = 'high',
+    save_volume  = True,
     planes_pad   = 6,
     ops_ants     = {}
 )
@@ -281,15 +295,10 @@ default_filtering_params = FilteringParams(
     anatomy_passthrough_ids = []
 )
 
-default_activity_params  = VSG_OPS
-_default_activity_params = {
-    'registration': 'high',
+default_activity_params = {
     'detrending':   'robust',
-    'save_volume':  True,
-    'thr_mask':     0.75,
+    'thr_mask':     0.75
 }
-for key in _default_activity_params:
-    default_activity_params[key] = _default_activity_params[key]
 
 default_anatomy_params = AnatomyParams(
     method     = ANATOMY_METHODS.CELLPOSE,
@@ -301,7 +310,7 @@ default_anatomy_params = AnatomyParams(
 )
 
 default_dask_params = DaskParams(
-    client             = Client(),
+    client             = None,
     n_workers          = 64,
     n_cores_per_worker = 2,
     memory_limit       = '8GB',
@@ -319,8 +328,8 @@ default_params = Params(
     filetype   = EXTS.H5,
     data_key   = 'data',
     data_dtype = DTYPES.UINT16,
-    data_shape = Shape(0, 0, 0, 0),
-    data_resolution = Resolution(1.0, 1.0, 0.406, 0.406),
+    shape      = Shape(0, 0, 0, 0),
+    resolution = Resolution(1.0, 1.0, 0.406, 0.406),
 
     microscope = MICROSCOPES.TWO_PHOTON,
     label_type = LABELS.NUCLEI,
@@ -344,8 +353,8 @@ default_params = Params(
     activity      = default_activity_params,
     filtering     = default_filtering_params,
 
-    avg_img        = None,
     ref_img        = None,
+    mean_img       = None,
     mask_img       = None
 )
 

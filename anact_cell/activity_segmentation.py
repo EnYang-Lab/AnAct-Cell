@@ -1,4 +1,5 @@
 import voluseg
+import logging
 import numpy as np
 
 from .io import load_mask, load_voluseg_params
@@ -11,10 +12,14 @@ def segment_by_activity(
     params: Params
     ) -> Params:
 
-    voluseg_params = load_voluseg_params(params)
+    if params.activity_segmented and params.skip_completed:
+        return params
+
+    voluseg_params  = load_voluseg_params(params)
+    params.activity = voluseg_params
     log.info('Activity parameters for VoluSeg: %s', voluseg_params)
 
-    client = voluseg.configure_dask_from_parameters(params)
+    client = voluseg.configure_dask_from_parameters(params, force_new=False)
     log.info('Dask dashboard: %s', client.dashboard_link)
 
     log.info('Detecting cells')

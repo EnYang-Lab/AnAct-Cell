@@ -76,7 +76,7 @@ def filter_cells(
             remove.append(c)
             continue
 
-        dims = np.array(dim.stop - dim.start for dim in cell])
+        dims = np.array([dim.stop - dim.start for dim in cell])
         if any(dim < dmin or dim > dmax for dim, dmin, dmax in zip(dims, min_dims, max_dims)):
             remove.append(c)
             continue
