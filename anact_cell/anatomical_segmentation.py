@@ -1,3 +1,7 @@
+"""
+Copyright © 2026 AndrejLozevski
+"""
+
 import math
 import logging
 
@@ -9,12 +13,11 @@ from tqdm import tqdm
 from pathlib import Path
 from functools import partial
 from dask.distributed import Client
-from suite2p.io import combined
 from suite2p.run_s2p import run_s2p
 from suite2p.extraction import enhanced_mean_image, preprocess, oasis
 from suite2p.classification import classify, builtin_classfile
 
-from .io import load_suite2p_params, load_params, save_params
+from .io import load_suite2p_params, load_params, save_params, create_combined_fixed
 from .utils import norm_uint16
 from .params import Params
 from .constants import ANATOMY_METHODS
@@ -255,14 +258,7 @@ def run_suite2p(
     jobs = client.map(pfxn, range(Lz))
     for result in tqdm(as_completed(jobs), total=Lz, desc=format_log('Running Suite2p on planes')):
         pass
-    return
-
-def create_combined(
-    path: Path
-    ) -> None:
-
-    log.info('Creating combined directory')
-    stat, ops, F, Fneu, spks, _, _, _, _, _ = combined(path / 'suite2p', save=True)
+    stat, ops, F, Fneu, spks, _, _, _, _, _ = create_combined_fixed(str(path / 'suite2p'), save=True)
     return
 
 def run_suite2p_direct(
@@ -273,12 +269,14 @@ def run_suite2p_direct(
     ops['meanImg'] = params.ref_img
 
     ops = run_s2p(ops=ops)
+    stat, ops, F, Fneu, spks, _, _, _, _, _ = create_combined_fixed(str(params.output_dir / 'suite2p'), save=True)
     return
 
 def update_ops(
     params: Params
     ) -> Params:
 
+    path = params.output_dir / 'suite2p' / 'combined'
     ops  = np.load(path / 'ops.npy',  allow_pickle=True).item()
     params.anatomy.s2p_ops = ops
     return params
@@ -305,9 +303,6 @@ def segment_by_anatomy(
         build_ops(params.output_dir, params.mean_img, anatomy_params.s2p_ops, params.shape.Lz, params.dask.client)
 
         run_suite2p(params.output_dir, params.shape.Lz, params.dask.client)
-
-        create_combined(params.output_dir)
-
     elif anatomy_params.method == ANATOMY_METHODS.CELLPOSE:
         run_suite2p_direct(params)
         

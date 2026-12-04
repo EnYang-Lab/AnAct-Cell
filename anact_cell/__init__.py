@@ -1,3 +1,7 @@
+"""
+Copyright © 2026 AndrejLozevski
+"""
+
 from . import io
 from . import utils
 from . import params

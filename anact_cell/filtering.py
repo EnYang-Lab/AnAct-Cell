@@ -1,3 +1,7 @@
+"""
+Copyright © 2026 AndrejLozevski
+"""
+
 import math
 import numpy as np
 import scipy as sp

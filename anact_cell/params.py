@@ -1,3 +1,7 @@
+"""
+Copyright © 2026 AndrejLozevski
+"""
+
 import pickle
 import logging
 
@@ -252,26 +256,17 @@ class Params:
 
         if self.anatomy.method == ANATOMY_METHODS.TOPSEG:
             self.anatomy.min_size = self.anatomy.diameter**2 // 2 
+            ops = self.anatomy.s2p_ops
+            ops['roidetect'] = False
         elif self.anatomy.method == ANATOMY_METHODS.CELLPOSE:
             ops = self.anatomy.s2p_ops
+            ops['anatomical_only'] = 2
+            ops['sparse_mode'] = False
             ops['diameter'] = self.anatomy.diameter
             ops['cellprob_threshold'] = -8
             ops['flow_threshold'] = -4
             ops['pretrained_model'] = 'cpsam'
         return
-
-    #def save(self):
-    #    with open(self.output_dir / self.params_file, 'wb') as file:
-    #        _self = self.__dict__.copy()
-    #        print('>>>', _self)
-    #        _self.pop('task', None)
-    #        pickle.dump(_self, file)
-    #    return
-
-    #def load(self):
-    #    with open(self.output_dir / self.params_file, 'rb') as file:
-    #        self = pickle.load(file)
-    #    return 
 
 ####################################################################################################
 

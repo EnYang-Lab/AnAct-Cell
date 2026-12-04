@@ -1,3 +1,7 @@
+"""
+Copyright © 2026 AndrejLozevski
+"""
+
 import time
 import logging
 

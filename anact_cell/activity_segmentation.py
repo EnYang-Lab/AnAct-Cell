@@ -1,3 +1,7 @@
+"""
+Copyright © 2026 AndrejLozevski
+"""
+
 import voluseg
 import logging
 
@@ -18,9 +22,6 @@ def segment_by_activity(
     voluseg_params  = load_voluseg_params(params)
     params.activity = voluseg_params
     log.info('Activity parameters for VoluSeg: %s', voluseg_params)
-
-    #client = voluseg.get_dask_client()
-    #log.info('Dask dashboard: %s', client.dashboard_link)
 
     log.info('Detecting cells')
     voluseg.step4_detect_cells(voluseg_params)

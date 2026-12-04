@@ -1,3 +1,7 @@
+"""
+Copyright © 2026 AndrejLozevski
+"""
+
 from pathlib import Path
 from suite2p.run_s2p import default_ops
 
