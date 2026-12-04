@@ -1,11 +1,8 @@
 import logging
 import voluseg
 
-from pathlib import Path
-
-from .io import load_voluseg_params
+from .io import load_voluseg_params, load_params, save_params, load_mean
 from .params import Params
-
 
 log = logging.getLogger(__name__)
 
@@ -15,11 +12,10 @@ def register(
     ) -> Params:
 
     if params.registered and params.skip_completed:
+        params = load_params(params)
         return params
 
     voluseg_params = load_voluseg_params(params)
-
-    client = voluseg.configure_dask_from_parameters(voluseg_params, force_new=False)
     log.info('Registration parameters for VoluSeg: %s', voluseg_params)
     
     log.info('Processing images')
@@ -30,9 +26,11 @@ def register(
 
     log.info('Masking images')
     voluseg.step3_mask_volumes(voluseg_params)
-    client.close()
 
+    params.mean_img   = load_mean(params.output_dir / 'volume0.hdf5')
     params.activity   = voluseg_params
     params.registered = True
+
+    save_params(params)
     return params
 

@@ -1,4 +1,4 @@
-import h5py
+import logging
 
 import numpy as np
 import skimage as ski
@@ -13,10 +13,13 @@ from tqdm import tqdm
 from pathlib import Path
 from functools import partial
 
-from .io import read_file, read_dims, load_memmap, copy_to_memmap 
+from .io import read_file, read_dims, load_memmap, copy_to_memmap, delete_memmap, load_params, save_params
 from .utils import format_log
-from .params import Params
-from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE, REF_IMG_FILE
+from .params import Params, DeconvolveParams
+from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE, REF_IMG_FILE, MICROSCOPES
+
+log = logging.getLogger(__name__)
+
 
 ####################################################################################################
 #   General Functions
@@ -27,6 +30,7 @@ def preprocess_data(
     ) -> Params:
 
     if params.preprocessed and params.skip_completed:
+        params = load_params(params)
         return params
 
     if params.microscope == MICROSCOPES.TWO_PHOTON:
@@ -36,6 +40,7 @@ def preprocess_data(
     else:
         log.error("Microscopy type '%s' not recognized", params.microscope)
         raise ValueError
+    save_params(params)
     return params
 
 ####################################################################################################
@@ -262,6 +267,7 @@ def preprocess_2p_data(
     index  = find_mask_index(params)
     params = mask_background(index, params)
 
+    delete_memmap(params)
     params.preprocessed = True    
     return params
 
@@ -270,26 +276,22 @@ def preprocess_2p_data(
 ####################################################################################################
 
 def create_psf(
-    psf:                np.ndarray | None,
-    size:               int,
-    resolution:         float,
-    wavelength:         float,
-    numerical_aperture: float,
-    psf_ops:            dict
+    params: DeconvolveParams,
+    dxy:    float
     ) -> np.ndarray:
 
-    if psf is None:
+    if params.psf is None:
         psf_source = 'default Gibson-Lanni model'
         ops = {
             'z':         1,
-            'nx':        size,
-            'dxy':       resolution,
-            'wvl':       wavelength,
-            'NA':        numerical_aperture,
+            'dxy':       dxy,
+            'nx':        params.size,
+            'wvl':       params.wavelength,
+            'NA':        params.numerical_aperture,
             'model':     'scalar',
             'normalize': True,
         }
-        ops.update(psf_ops)
+        ops.update(params.psf_ops)
 
         psf = pm.make_psf(**ops)
     elif isinstance(psf, np.ndarray):
@@ -313,13 +315,11 @@ def deconvolve(
 
     log.info('Deconvolving img')
     new_img = np.empty((Lz,Ly,Lx), np.float32)
-    for z in range(Lz):
-        plane = img[z,:,:]
-        vmin, vmax = plane.min(), plane.max()
+    vmin, vmax = img.min(), img.max()
 
-        normalized = (img - vmin) / (vmax - vmin)
-        deconvolved = ski.restoration.richardson_lucy(normalized, psf, num_iter=niter, clip=False)
-        new_img[z,:,:] = deconvolved * (vmax - vmin) + vmin
+    normalized = (img - vmin) / (vmax - vmin)
+    deconvolved = ski.restoration.richardson_lucy(normalized, psf, num_iter=niter, clip=False)
+    new_img = deconvolved * (vmax - vmin) + vmin
     return new_img
 
 def low_pass_filter(
@@ -386,16 +386,17 @@ def contrast(
     return new_img
 
 def preprocess_1p_data(
-    parmas: Params
+    params: Params
     ) -> Params:
 
     low_pass_params   = params.preprocessing.low_pass
     deconvolve_params = params.preprocessing.deconvolve
     contrast_params   = params.preprocessing.contrast
 
-    psf, source       = create_psf(params)
-    psf_params.psf    = psf
-    psf_params.source = source
+    dxy                      = float(sum([params.resolution.Ry, params.resolution.Rx]) / 2)
+    psf, source              = create_psf(deconvolve_params, dxy)
+    deconvolve_params.psf    = psf
+    deconvolve_params.source = source
 
     ref_img = params.mean_img.copy()
     ref_img = low_pass_filter(ref_img, low_pass_params.coef, low_pass_params.sigma) 

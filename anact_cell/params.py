@@ -1,13 +1,17 @@
+import pickle
+import logging
+
+import h5py as hp
 import numpy as np
-import psfmodels as pm
 
 from pathlib import Path
-from types import SimpleNamespace
 from dask.distributed import Client
 
 from .utils import circle_mask
-from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, DEFAULT_PATH, DEFAULT_TEMP_PATH, DEFAULT_TEMP_FILE, DEFAULT_OUTPUT_FILE, ANATOMY_METHODS, ANATOMICAL_IMG_TYPES
+from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, DEFAULT_PATH, DEFAULT_TEMP_PATH, DEFAULT_TEMP_FILE, DEFAULT_OUTPUT_FILE, DEFAULT_PARAMS_FILE, ANATOMY_METHODS, ANATOMICAL_IMG_TYPES
 from dataclasses import dataclass
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -20,6 +24,13 @@ class Shape:
     def unpack(self):
         return self.Lt, self.Lz, self.Ly, self.Lx
 
+    def set(self, Lt, Lz, Ly, Lx):
+        self.Lt = Lt
+        self.Lz = Lz
+        self.Ly = Ly
+        self.Lx = Lx
+        return
+
 @dataclass
 class Resolution:
     fps: float
@@ -29,6 +40,13 @@ class Resolution:
 
     def unpack(self):
         return self.fps, self.Rz, self.Ry, self.Rx
+
+    def set(self, fps, Rz, Ry, Rx):
+        self.fps = fps
+        self.Rz = Rz
+        self.Ry = Ry
+        self.Rx = Rx
+        return
 
 @dataclass
 class ThresholdingParams:
@@ -101,17 +119,25 @@ class FilteringParams:
     min_convexity:   float
 
     anatomy_passthrough_ids: list[int]
+    anatomical_img:          str
 
 @dataclass
 class DaskParams:
     client:             Client | None
+    address:            str
     n_workers:          int
     n_cores_per_worker: int
     memory_limit:       str
     cluster_type:       str
 
     def init_client(self):
-        self.client = Client()
+        self.client = Client(f'tcp://{self.address}')
+        return
+
+    def close_client(self):
+        if not self.client is None:
+            self.client.close()
+            self.client = None
         return
 
 @dataclass
@@ -122,6 +148,7 @@ class Params:
     temp_dir:    Path
     temp_file:   str
     output_file: str
+    params_file: str
 
     filetype:   str
     data_key:   str
@@ -154,6 +181,11 @@ class Params:
     mean_img: np.ndarray | None
     mask_img: np.ndarray | None
 
+    #def __getstate__(self):
+    #    state = self.__dict__.copy()
+    #    state.pop('task', None)
+    #    return state
+
     def validate(self):
         if isinstance(self.input_dir, str):
             self.input_dir = Path(self.input_dir)
@@ -164,14 +196,14 @@ class Params:
         if isinstance(self.output_dir, str):
             self.output_dir = Path(self.output_dir)
 
-        if self.client is None:
+        if self.dask.client is None:
             log.error("Dask client not initialized")
             raise ValueError
 
         if self.filetype not in EXTS.list():
             log.warning("Input data filetype '%s' not recognized. Unexpected behavior may occur", self.filetype)
 
-        if self.dtype not in DTYPES.list():
+        if self.data_dtype not in DTYPES.list():
             log.warning("Input data dtype '%s' not recognized. Unexpected behavior may occur", self.dtype)
 
         if self.label_type not in LABELS.list():
@@ -190,20 +222,19 @@ class Params:
             log.error("Anatomical image type '%s' not recognized", self.filtering.anatomical_img)
             raise ValueError
 
-        if isinstance(self.preprocessing.psf.psf, np.ndarray):
-            if not self.preprocessing.psf.psf.size % 2 == 1:
+        if isinstance(self.preprocessing.deconvolve.psf, np.ndarray):
+            if not self.preprocessing.deconvolve.psf.size % 2 == 1:
                 log.error("PSF cannot have a width of even size")
                 raise ValueError
 
-            if not self.preprocessing.psf.psf.ndim == 2:
-                log.error("PSFs of dimension %s are not currently supported", self.preprocessing.psf.psf.ndim)
+            if not self.preprocessing.deconvolve.psf.ndim == 2:
+                log.error("PSFs of dimension %s are not currently supported", self.preprocessing.deconvolve.psf.ndim)
                 raise ValueError
             
-        if not self.preprocessing.psf.size % 2 == 1:
+        if not self.preprocessing.deconvolve.size % 2 == 1:
             log.error("PSF size must be an odd integer")
             raise ValueError
-
-        return self
+        return
 
     def summarize(self):
         log.info("  Input data directory: '%s'", self.input_dir)
@@ -217,7 +248,7 @@ class Params:
 
     def preset_tuning(self):
         if not self.tuning:
-            return self
+            return
 
         if self.anatomy.method == ANATOMY_METHODS.TOPSEG:
             self.anatomy.min_size = self.anatomy.diameter**2 // 2 
@@ -227,7 +258,20 @@ class Params:
             ops['cellprob_threshold'] = -8
             ops['flow_threshold'] = -4
             ops['pretrained_model'] = 'cpsam'
-        return self
+        return
+
+    #def save(self):
+    #    with open(self.output_dir / self.params_file, 'wb') as file:
+    #        _self = self.__dict__.copy()
+    #        print('>>>', _self)
+    #        _self.pop('task', None)
+    #        pickle.dump(_self, file)
+    #    return
+
+    #def load(self):
+    #    with open(self.output_dir / self.params_file, 'rb') as file:
+    #        self = pickle.load(file)
+    #    return 
 
 ####################################################################################################
 
@@ -292,7 +336,8 @@ default_filtering_params = FilteringParams(
     min_roundness  = 0.3,
     min_convexity  = 0.3,
 
-    anatomy_passthrough_ids = []
+    anatomy_passthrough_ids = [],
+    anatomical_img          = ANATOMICAL_IMG_TYPES.REF_IMG
 )
 
 default_activity_params = {
@@ -311,6 +356,7 @@ default_anatomy_params = AnatomyParams(
 
 default_dask_params = DaskParams(
     client             = None,
+    address            = '127.0.0.1',
     n_workers          = 64,
     n_cores_per_worker = 2,
     memory_limit       = '8GB',
@@ -324,6 +370,7 @@ default_params = Params(
     temp_dir    = DEFAULT_TEMP_PATH,
     temp_file   = DEFAULT_TEMP_FILE,
     output_file = DEFAULT_OUTPUT_FILE,
+    params_file = DEFAULT_PARAMS_FILE,
 
     filetype   = EXTS.H5,
     data_key   = 'data',

@@ -1,4 +1,6 @@
 import os
+import pickle
+import voluseg
 import logging
 
 import h5py as hp
@@ -7,13 +9,14 @@ import tifffile as tf
 
 from tqdm import tqdm
 from pathlib import Path
+from dask.distributed import Client
 
 from .utils import format_log
 from .params import Params
 from .constants import EXTS
 
-
 log = logging.getLogger(__name__)
+
 
 def read_h5(
     filepath: Path,
@@ -101,12 +104,38 @@ def delete_memmap(
         raise e
     return
 
+def save_params(
+    params: Params
+    ) -> None:
+    if isinstance(params.dask.client, Client):
+        params.dask.client.close()
+        params.dask.client = None
+
+    with open(params.output_dir / params.params_file, 'wb') as file:
+        pickle.dump(params, file)
+    return
+
+def load_params(
+    params: Params
+    ) -> None:
+    with open(params.output_dir / params.params_file, 'rb') as file:
+        params = pickle.load(file)
+    return params
+
+
 def load_mask(
     path: Path
     ) -> np.ndarray:
     with hp.File(path, 'r') as file:
         mask = file['volume_mask'][:]
     return mask
+
+def load_mean(
+    path: Path
+    ) -> np.ndarray:
+    with hp.File(path, 'r') as file:
+        mean = file['volume_mean'][:].astype(np.float32)
+    return mean
 
 def load_suite2p_data(
     params: Params
@@ -160,11 +189,14 @@ def load_suite2p_params(
 
     ops = params.anatomy.s2p_ops
     updates = {
-        'data_path':    params.input_dir,
-        'save_path0':   params.ouptut_dir,
-        'fast_disk':    params.ouptut_dir,
-        'reg_file':     params.ouptut_dir,
-        'ops_path':     params.ouptut_dir,
+        'data_path':    [params.input_dir],
+        'save_path0':   str(params.output_dir),
+        'fast_disk':    str(params.output_dir),
+        'reg_file':     str(params.output_dir),
+        'ops_path':     str(params.output_dir),
+
+        'h5py_key':     params.data_key,
+        'input_format': params.filetype,
 
         'delete_bin':       False,
         'combined':         True,
@@ -180,8 +212,8 @@ def load_suite2p_params(
         'Ly':         params.shape.Ly,
         'Lx':         params.shape.Lx,
         'fs':         params.resolution.fps,
-        'yrange':     np.array([0, Ly]),
-        'xrange':     np.array([0, Lx]),
+        'yrange':     np.array([0, params.shape.Ly]),
+        'xrange':     np.array([0, params.shape.Lx]),
         'batch_size': params.b_size,
         'diameter':   params.anatomy.diameter
     }
@@ -194,9 +226,9 @@ def load_voluseg_params(
     ) -> dict:
 
     voluseg_params = voluseg.step0_define_parameters(
-        dir_input    = params.input_dir,
-        dir_output   = params.output_dir,
-        registration = params.registration.mode,
+        dir_input    = str(params.input_dir),
+        dir_output   = str(params.output_dir),
+        registration = params.registration.registration,
         save_volume  = params.registration.save_volume,
         planes_pad   = params.registration.planes_pad,
         opts_ants    = params.registration.ops_ants,
@@ -207,10 +239,10 @@ def load_voluseg_params(
         res_x        = params.resolution.Rx,
         f_volume     = params.resolution.fps
     )
-    for key, val in params.activity.keys():
-        voluseg_params[key] = val
 
     voluseg_params = voluseg.load_parameters(voluseg_params)
+    for key, val in params.activity.items():
+        voluseg_params[key] = val
 
     dask_params = params.dask
     voluseg_params['dask_config'] = {
@@ -245,10 +277,10 @@ def save_fused_data(
 
         file.create_dataset('ref_img',  data=params.ref_img)
         file.create_dataset('mean_img', data=params.mean_img)
+        file.create_dataset('mask_img', data=params.mask_img)
 
         file.create_dataset('anat_ids', data=anat_ids)
         file.create_dataset('act_ids',  data=act_ids)
-        file.create_dataset('params',   data=(params))
         file.flush()
     return
     

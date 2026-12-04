@@ -1,15 +1,11 @@
-import math
 import logging
-import h5py as hp
 import numpy as np
-import scipy as sp
 import skimage as ski
 
 from tqdm import tqdm
-from pathlib import Path
 from functools import partial
 
-from .io import load_suite2p_data, load_voluseg_data, load_mask, save_fused_data
+from .io import load_suite2p_data, load_voluseg_data, load_mask, save_fused_data, load_params
 from .params import Params
 from .filtering import local_standard_deviation, filter_cells
 from .constants import ANATOMICAL_IMG_TYPES
@@ -151,9 +147,11 @@ def filter_and_fuse(
     act_ids  = np.arange(0, VLc)
     anat_ids = np.arange(FLc - SLc, FLc)
 
+    params.dask.close_client()
     save_fused_data(params, Fcells, Ftraces, anat_ids, act_ids)
     log.info("Fused segmentation results saved to '%s'", params.output_dir / params.output_file)
 
     params.cells_fused = True
+    save_params(params)
     return params
 

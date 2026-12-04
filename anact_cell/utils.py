@@ -1,16 +1,13 @@
-import h5py
 import logging
-import voluseg
 
 import numpy as np
-import tifffile as tf
 
-from pathlib import Path
 from typing import TypeVar
 from datetime import datetime
 
 log = logging.getLogger(__name__)
 T = TypeVar('T')
+
 
 def normalize(
     arr:        np.ndarray,
@@ -25,7 +22,8 @@ def normalize(
     if not vmax:
         vmax = arr.max()
     if vmin == vmax:
-        lnk.meta.Error("Cannot normalize array where vmin equals vmax", error=ZeroDivisionError)
+        log.error("Cannot normalize array where vmin equals vmax")
+        raise ZeroDivisionError
 
     if clip:
         arr = np.clip(arr, vmin, vmax)
@@ -42,7 +40,8 @@ def pnormalize(
     ) -> np.ndarray:
 
     if not pmin < pmax:
-        lnk.meta.Error("Min percentile must be less than max percentile", error=ValueError)
+        log.error("Min percentile must be less than max percentile")
+        raise ValueError
 
     vmin = np.percentile(arr, pmin)
     vmax = np.percentile(arr, pmax)

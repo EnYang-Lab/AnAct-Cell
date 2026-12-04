@@ -4,20 +4,23 @@ import logging
 import cv2   as cv
 import numpy as np
 import scipy as sp
-import itertools as it
 
 from tqdm import tqdm
 from pathlib import Path
 from functools import partial
 from dask.distributed import Client
 from suite2p.io import combined
+from suite2p.run_s2p import run_s2p
 from suite2p.extraction import enhanced_mean_image, preprocess, oasis
 from suite2p.classification import classify, builtin_classfile
 
-from .io import load_suite2p_params
+from .io import load_suite2p_params, load_params, save_params
 from .utils import norm_uint16
 from .params import Params
 from .constants import ANATOMY_METHODS
+
+log = logging.getLogger(__name__)
+
 
 def run_topseg_on_plane(
     ref_img:   np.ndarray,
@@ -220,7 +223,7 @@ def run_suite2p_on_plane(
     np.save(path / 'iscell.npy', iscell)
 
     dF = F.copy() - ops['neucoeff'] * Fneu
-    dF = preproccess(
+    dF = preprocess(
         F=dF,
         baseline=ops['baseline'],
         win_baseline=ops['win_baseline'],
@@ -285,10 +288,11 @@ def segment_by_anatomy(
     ) -> Params:
 
     if params.anatomy_segmented and params.skip_completed:
+        params = load_params(params)
         return params
 
     params  = load_suite2p_params(params)
-    log.info('Anatomical parameters for Suite2p: %s', suite2p_params)
+    log.info('Anatomical parameters for Suite2p: %s', params.anatomy.s2p_ops)
 
     ref_img        = params.ref_img.copy()
     anatomy_params = params.anatomy
@@ -313,5 +317,6 @@ def segment_by_anatomy(
 
     params = update_ops(params)
     params.anatomy_segmented = True
+    save_params(params)
     return params
 

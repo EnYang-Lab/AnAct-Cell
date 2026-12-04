@@ -9,7 +9,8 @@ RASTERIZED_HEATMAP_FILE = '__rasterized_intensity_heatmap.png'
 POTENTIAL_MASKS_FILE    = '__potential_masks.tif'
 SELECTED_MASK_FILE      = '__selected_mask.tif'
 REF_IMG_FILE            = '__ref_img.tif'
-DEFAULT_OUTPUT_FILE     = 'fused_segmentation_data.h5'
+DEFAULT_OUTPUT_FILE     = 'anact_cell_data.h5'
+DEFAULT_PARAMS_FILE     = 'anact_cell_params.pkl'
 
 TIF_2D = {'imagej': True, 'metadata': {'axes': 'YX'}}
 TIF_3D = {'imagej': True, 'metadata': {'axes': 'ZYX'}}

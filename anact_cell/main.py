@@ -1,29 +1,16 @@
 import time
 import logging
 
-import numpy as np
-import scipy as sp
-import skimage as ski
-import suite2p as s2p
-import tifffile as tf
-
-from pathlib import Path
-from dataclasses import dataclass
-
 from .utils import format_time
 from .params import Params, default_params
 from .register import register
-from .constants import MICROSCOPES, LABELS
+from .activity_segmentation import segment_by_activity
 from .preprocessing import preprocess_data
+from .anatomical_segmentation import segment_by_anatomy
 from .fusion import filter_and_fuse
 
-######
-
-import multiprocessing
-from dask                   import delayed
-from distributed            import Client, as_completed
-
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+log = logging.getLogger(__name__)
 
 
 def run_pipeline(
@@ -55,6 +42,7 @@ def run_pipeline(
 
     dt = time.time() - t0
     log.info('Segmentation pipeline completed in %s', format_time(dt))
+    params.dask.close_client()
     return params
 
 
