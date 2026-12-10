@@ -31,7 +31,7 @@ def register(
     log.info('Masking images')
     voluseg.step3_mask_volumes(voluseg_params)
 
-    params.mean_img   = load_mean(params.output_dir / 'volume0.hdf5')
+    params.mean_img   = load_mean(params)
     params.activity   = voluseg_params
     params.registered = True
 

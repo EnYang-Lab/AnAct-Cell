@@ -69,8 +69,8 @@ def filter_and_fuse(
     params: Params
     ) -> Params:
 
-    Vcells, Vtraces, VLc = load_voluseg_data(params)
-    Scells, Straces, SLc = load_suite2p_data(params)
+    Vrois, Vtraces, VLc = load_voluseg_data(params)
+    Srois, Straces, SLc = load_suite2p_data(params)
 
     filtering_params = params.filtering
     if filtering_params.anatomical_img == ANATOMICAL_IMG_TYPES.REF_IMG:
@@ -84,10 +84,10 @@ def filter_and_fuse(
     if filtering_params.anatomy_filtering:
         if filtering_params.force_activity_mask:
             log.info('Removing anatomically-derived cells outside of activity mask')
-            Vmask = load_mask(params.output_dir / 'volume0.hdf5')
+            Vmask = load_mask(params)
 
-            Scells[~Vmask] = Srois.min()
-            Scells, keep, _ = adjust_rois(Scells)
+            Srois[~Vmask] = Srois.min()
+            Srois, keep, _ = adjust_rois(Srois)
             Straces = Straces[keep,:]
             SLc = len(keep)
             log.info('Removed %s anatomically-derived cells outside of activity mask (SLc): %s', len(_), SLc)
@@ -96,7 +96,7 @@ def filter_and_fuse(
         batches = create_batches(range(SLc), params.b_size)
         pfxn = partial(
             filter_cells,
-            cells=Scells,
+            cells=Srois,
             dim=params.shape.unpack()[1:],
             res=params.resolution.unpack()[1:],
             voxels_range=filtering_params.voxels_range,
@@ -112,8 +112,8 @@ def filter_and_fuse(
         if len(filtering_params.anatomy_passthrough_ids) > 0:
             remove = [cell for cell in remove if cell not in filtering_params.anatomy_passthrough_ids]
 
-        Scells = remove_rois(Scells, remove, keep=False)
-        Scells, keep, _ = adjust_rois(Scells)
+        Srois = remove_rois(Srois, remove, keep=False)
+        Srois, keep, _ = adjust_rois(Srois)
         Straces = Straces[keep,:]
         SLc = len(keep)
         log.info('Removed %s anatomically-derived cells (SLc): %s', len(_), SLc)
@@ -142,8 +142,8 @@ def filter_and_fuse(
             anat_img = anat_img * w1 + norm_img * w2
             mask     = anat_img >= np.percentile(anat_img, params.anatomy_percentile)
 
-            Vcells[~mask] = Vcells.min()
-            Vcells, keep, _ = adjust_rois(Vcells)
+            Vrois[~mask] = Vrois.min()
+            Vrois, keep, _ = adjust_rois(Vrois)
             Vtraces = Vtraces[keep,:]
             VLc = len(keep)
             log.info('Removed %s activity-derived cells outside of anatomical mask (VLc): %s', len(_), VLc)
@@ -152,7 +152,7 @@ def filter_and_fuse(
         batches = create_batches(range(VLc), params.b_size)
         pfxn = partial(
             filter_cells,
-            cells=Vcells,
+            cells=Vrois,
             dim=params.shape.unpack()[1:],
             res=params.resolution.unpack()[1:],
             voxels_range=filtering_params.voxels_range,
@@ -166,8 +166,8 @@ def filter_and_fuse(
         for job in tqdm(as_completed(jobs), total=len(batches), desc=format_log('Filtering activity-derived cells')):
             remove.extend(job.result())
 
-        Vcells = remove_rois(Vcells, remove, keep=False)
-        Vcells, keep, _ = adjust_rois(Vcells)
+        Vrois = remove_rois(Vrois, remove, keep=False)
+        Vrois, keep, _ = adjust_rois(Vrois)
         Vtraces = Vtraces[keep,:]
         VLc = len(keep)
         log.info('Removed %s activity-derived cells (VLc): %s', len(_), VLc)
@@ -178,18 +178,18 @@ def filter_and_fuse(
     else:
         params.cells_filtered = False
 
-    Smask = Scells > Scells.min()
-    Vcells[Smask] = Vcells.min()
-    Vcells = ski.morphology.remove_small_objects(Vcells + 1, filtering_params.voxels_range[0]) - 1
-    Vcells, keep, _ = adjust_rois(Vcells)
+    Smask = Srois > Srois.min()
+    Vrois[Smask] = Vrois.min()
+    Vrois = ski.morphology.remove_small_objects(Vrois + 1, filtering_params.voxels_range[0]) - 1
+    Vrois, keep, _ = adjust_rois(Vrois)
     Vtraces = Vtraces[keep,:]
     VLc = len(keep)
     log.info('Removed %s redundant activity-derived cells (VLc): %s', len(_), VLc)
     del keep, _
 
     FLc = SLc + VLc
-    Fcells = Vcells.copy()
-    Fcells[Smask] = Scells[Smask] + VLc
+    Frois = Vrois.copy()
+    Frois[Smask] = Srois[Smask] + VLc
     log.info('Fused anatomy- and activity-derived cells (FLc): %s', FLc)
 
     Ftraces = np.empty((FLc, params.shape.Lt), np.float32)
@@ -203,7 +203,7 @@ def filter_and_fuse(
     anat_ids = np.arange(FLc - SLc, FLc)
 
     params.dask.close_client()
-    save_fused_data(params, Fcells, Ftraces, anat_ids, act_ids)
+    save_fused_data(params, Frois, Ftraces, anat_ids, act_ids)
     log.info("Fused segmentation results saved to '%s'", params.output_dir / params.output_file)
 
     params.cells_fused = True

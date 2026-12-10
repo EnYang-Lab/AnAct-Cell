@@ -299,10 +299,10 @@ def create_psf(
         ops.update(params.psf_ops)
 
         psf = pm.make_psf(**ops)
-    elif isinstance(psf, np.ndarray):
+    elif isinstance(params.psf, np.ndarray):
         psf_source = 'custom'
 
-    psf = psf.astype(np.float32)
+    psf = params.psf.astype(np.float32)
     return psf, psf_source
 
 def deconvolve(

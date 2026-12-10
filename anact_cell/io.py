@@ -132,17 +132,25 @@ def load_params(
     return params
 
 def load_mask(
-    path: Path
+    params: Params
     ) -> np.ndarray:
+
+    path = params.output_dir / 'volume0.hdf5'
     with hp.File(path, 'r') as file:
         mask = file['volume_mask'][:]
+        if params.activity['ds'] >= 1:
+            mask = sp.ndimage.zoom(mask, params.activity['ds'], order=0)
     return mask
 
 def load_mean(
-    path: Path
+    params: Params
     ) -> np.ndarray:
+
+    path = params.output_dir / 'volume0.hdf5'
     with hp.File(path, 'r') as file:
         mean = file['volume_mean'][:].astype(np.float32)
+        if params.activity['ds'] >= 1:
+            mean = sp.ndimage.zoom(mean, params.activity['ds'], order=3)
     return mean
 
 def load_suite2p_data(
@@ -280,7 +288,7 @@ def load_voluseg_params(
 
 def save_fused_data(
     params:   Params,
-    cells:    np.ndarray,
+    rois:     np.ndarray,
     traces:   np.ndarray,
     anat_ids: np.ndarray,
     act_ids:  np.ndarray
@@ -295,7 +303,7 @@ def save_fused_data(
     params.client = None
     
     with hp.File(params.output_dir / params.output_file, 'w') as file:
-        file.create_dataset('cells',      data=cells)
+        file.create_dataset('rois',       data=rois)
         file.create_dataset('traces',     data=traces)
         file.create_dataset('shape',      data=np.array([FLc, SLc, VLc, Lt,  Lz, Ly, Lx], dtype=np.int64))
         file.create_dataset('resolution', data=np.array([               fps, Rz, Ry, Rx], dtype=np.float64))
