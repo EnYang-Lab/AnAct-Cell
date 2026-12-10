@@ -12,12 +12,12 @@ import scipy as sp
 from tqdm import tqdm
 from pathlib import Path
 from functools import partial
-from dask.distributed import Client
+from dask.distributed import Client, as_completed
 from suite2p.run_s2p import run_s2p
 from suite2p.extraction import enhanced_mean_image, preprocess, oasis
 from suite2p.classification import classify, builtin_classfile
 
-from .io import load_suite2p_params, load_params, save_params, create_combined_fixed
+from .io import load_suite2p_params, save_params, create_combined_fixed
 from .utils import norm_uint16
 from .params import Params
 from .constants import ANATOMY_METHODS
@@ -96,10 +96,9 @@ def run_topseg(
 
     rois = np.zeros((Lz,Ly,Lx), np.int32)
     jobs = params.dask.client.map(pfxn, range(Lz))
-    for result in tqdm(as_completed(jobs), total=Lz, desc=format_log('Segmenting planes with TopSeg')):
-        cells, z = result
+    for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Segmenting planes with TopSeg')):
+        cells, z = job.result()
         rois[z,:,:] = cells
-        #rois[z,:,:] = (cells + rois.max()) * (cells > cells.min())
     log.info('Segmented %s cells', sum([len(np.unique(rois[z,:,:])) for z in range(Lz)]) - Lz)
     return rois 
 
@@ -169,7 +168,7 @@ def build_stat(
     pfxn = partial(build_stat_on_plane, path=path, rois=rois, min_size=min_size)
 
     jobs = client.map(pfxn, range(Lz))
-    for result in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building stat.npy files')):
+    for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building stat.npy files')):
         pass
     return 
 
@@ -204,7 +203,7 @@ def build_ops(
     pfxn = partial(build_ops_on_plane, path=path, mean_img=mean_img, ops=ops)
 
     jobs = client.map(pfxn, range(Lz))
-    for result in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building ops.npy files')):
+    for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building ops.npy files')):
         pass
     return 
 
@@ -244,6 +243,8 @@ def run_suite2p_on_plane(
     np.save(path / 'spks.npy', spks)
 
     ops = enhanced_mean_image(ops=ops)
+    if not isinstance(ops['meanImgE'], np.ndarray):
+        ops['meanImgE'] = ops['meanImg']
     np.save(path / 'ops.npy', allow_pickle=True)
     return
 
@@ -256,7 +257,7 @@ def run_suite2p(
     pfxn = partial(run_suite2p_on_plane, path=path)
 
     jobs = client.map(pfxn, range(Lz))
-    for result in tqdm(as_completed(jobs), total=Lz, desc=format_log('Running Suite2p on planes')):
+    for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Running Suite2p on planes')):
         pass
     stat, ops, F, Fneu, spks, _, _, _, _, _ = create_combined_fixed(str(path / 'suite2p'), save=True)
     return
@@ -286,7 +287,7 @@ def segment_by_anatomy(
     ) -> Params:
 
     if params.anatomy_segmented and params.skip_completed:
-        params = load_params(params)
+        log.info('Skipping anatomical segmentation')
         return params
 
     params  = load_suite2p_params(params)

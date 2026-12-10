@@ -2,10 +2,9 @@
 Copyright © 2026 AndrejLozevski
 """
 
-import voluseg
 import logging
 
-from .io import load_mask, load_voluseg_params, load_params, save_params
+from .io import load_mask, load_voluseg_params, save_params
 from .params import Params
 
 log = logging.getLogger(__name__)
@@ -14,9 +13,10 @@ log = logging.getLogger(__name__)
 def segment_by_activity(
     params: Params
     ) -> Params:
+    import voluseg
 
     if params.activity_segmented and params.skip_completed:
-        load_params(params)
+        log.info('Skipping activity segmentation')
         return params
 
     voluseg_params  = load_voluseg_params(params)

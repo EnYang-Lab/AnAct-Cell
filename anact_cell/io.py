@@ -4,7 +4,6 @@ Copyright © 2026 AndrejLozevski
 
 import os
 import pickle
-import voluseg
 import logging
 
 import h5py as hp
@@ -18,7 +17,7 @@ from suite2p.io import compute_dydx, save_mat
 from dask.distributed import Client
 
 from .utils import format_log
-from .params import Params
+from .params import Params, default_params
 from .constants import EXTS
 
 log = logging.getLogger(__name__)
@@ -124,10 +123,13 @@ def save_params(
 def load_params(
     params: Params
     ) -> None:
-    with open(params.output_dir / params.params_file, 'rb') as file:
+    filepath = params.output_dir / params.params_file
+    if not filepath.exists():
+        return params
+
+    with open(filepath, 'rb') as file:
         params = pickle.load(file)
     return params
-
 
 def load_mask(
     path: Path
@@ -151,10 +153,16 @@ def load_suite2p_data(
 
     cell_locations = np.load(path / 'stat.npy', allow_pickle=True)
     cell_traces    = np.load(path / 'F.npy',    allow_pickle=True).astype(np.float32)
-    s2p_ops        = np.load(path / 'ops.npy',  allow_pickle=True)
+    s2p_ops        = np.load(path / 'ops.npy',  allow_pickle=True).item()
 
     Lt, Lz, Ly, Lx = params.shape.unpack()
-    if not all(Lt == cell_traces.shape[1], Lz == ops['nplanes'], Ly == ops['Ly'], Lx == ops['Lx']):
+    if not all([
+        cell_traces.shape[1] == Lt,
+        s2p_ops['nplanes'] == Lz,
+        s2p_ops['Ly'] % Ly == 0,
+        s2p_ops['Lx'] % Lx == 0,
+        (s2p_ops['Ly'] // Ly) * (s2p_ops['Lx'] // Lx) >= Lz
+    ]):
         log.error('Suite2p output data does not match shape of input data')
         raise ValueError
     Lc = cell_traces.shape[0]
@@ -175,6 +183,7 @@ def load_suite2p_data(
 def load_voluseg_data(
     params: Params
     ) -> tuple[np.ndarray, np.ndarray, int]:
+    import voluseg
 
     path = params.output_dir
 
@@ -183,9 +192,18 @@ def load_voluseg_data(
         cell_traces = file['cell_timeseries_raw'][:].astype(np.float32)
 
     Lt, Lz, Ly, Lx = params.shape.unpack()
-    if not all(Lt == cell_traces.shape[1], Lz == rois.shape[0], Ly == rois.shape[1], Lx == rois.shape[2]):
+    if params.activity['ds'] == 2:
+        rois = np.repeat(np.repeat(rois, 2, axis=1), 2, axis=2)
+
+    if not all([
+        Lt == cell_traces.shape[1],
+        Lz == rois.shape[0],
+        Ly == rois.shape[1],
+        Lx == rois.shape[2]
+    ]):
         log.error('VoluSeg output data does not match shape of input data')
         raise ValueError
+
     Lc = cell_traces.shape[0]
     return rois, cell_traces, Lc
 
@@ -205,7 +223,7 @@ def load_suite2p_params(
         'input_format': params.filetype,
 
         'delete_bin':       False,
-        'combined':         True,
+        'combined':         False,
         'do_registration':  False,
         'roidetect':        True,
         'spikedetect':      True,
@@ -230,6 +248,7 @@ def load_suite2p_params(
 def load_voluseg_params(
     params: Params
     ) -> dict:
+    import voluseg
 
     voluseg_params = voluseg.step0_define_parameters(
         dir_input    = str(params.input_dir),
@@ -267,8 +286,8 @@ def save_fused_data(
     act_ids:  np.ndarray
     ) -> None:
 
-    fps, Lt, Lz, Ly, Lx = params.resolution.unpack()
-    Lt, Lz, Ly, Lx = params.shape.unpack()
+    Lt,  Lz, Ly, Lx = params.shape.unpack()
+    fps, Rz, Ry, Rx = params.resolution.unpack()
     SLc = len(anat_ids)
     VLc = len(act_ids)
     FLc = SLc + VLc
@@ -278,8 +297,8 @@ def save_fused_data(
     with hp.File(params.output_dir / params.output_file, 'w') as file:
         file.create_dataset('cells',      data=cells)
         file.create_dataset('traces',     data=traces)
-        file.create_dataset('shape',      data=np.array([FLc, SLc, VLc, Lt, Lz, Ly, Lx], dtype=np.int64))
-        file.create_dataset('resolution', data=np.array([               Rt, Rz, Ry, Rx], dtype=np.float64))
+        file.create_dataset('shape',      data=np.array([FLc, SLc, VLc, Lt,  Lz, Ly, Lx], dtype=np.int64))
+        file.create_dataset('resolution', data=np.array([               fps, Rz, Ry, Rx], dtype=np.float64))
 
         file.create_dataset('ref_img',  data=params.ref_img)
         file.create_dataset('mean_img', data=params.mean_img)
@@ -328,7 +347,8 @@ def create_combined_fixed(
         xrange = np.arange(dx[k], dx[k] + Lx[k])
         yrange = np.arange(dy[k], dy[k] + Ly[k])
         meanImg[np.ix_(yrange, xrange)] = ops["meanImg"]
-        meanImgE[np.ix_(yrange, xrange)] = ops["meanImgE"]
+        #meanImgE[np.ix_(yrange, xrange)] = ops["meanImgE"]
+        meanImgE[np.ix_(yrange, xrange)] = ops.get("meanImgE", np.zeros((Ly[k], Lx[k]), np.float32))
         if ops["nchannels"] > 1:
             if "meanImg_chan2" in ops:
                 meanImg_chan2[np.ix_(yrange, xrange)] = ops["meanImg_chan2"]

@@ -30,9 +30,11 @@ def local_standard_deviation(
 
 def scale_range(
     diameter_range: tuple[float, float],
+    dim:            tuple[int, int, int],
     res:            tuple[float, float, float]
     ) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
 
+    Lz, Ly, Lx = dim
     Rz, Ry, Rx = res
 
     scale = (Ry + Rx)/(2 * Rz)
@@ -52,6 +54,7 @@ def scale_range(
 def filter_cells(
     batch:          list[int] | np.ndarray,
     cells:          np.ndarray,
+    dim:            tuple[int, int, int],
     res:            tuple[float, float, float],
     voxels_range:   tuple[int, int],
     diameter_range: tuple[float, float],
@@ -59,12 +62,13 @@ def filter_cells(
     min_convexity:  float
     ) -> list[int]:
 
+    Lz, Ly, Lx = res
     Rz, Ry, Rx = res
-    min_dims, max_dims = scale_range(diameter_range, res)
+    min_dims, max_dims = scale_range(diameter_range, dim, res)
     locs = sp.ndimage.find_objects(cells + 1, max_label=np.max(cells) + 1)
 
     remove = [] 
-    for i, c in enumerate(batch):
+    for c in batch:
         cell = locs[c]
         if cell is None:
             remove.append(c)
@@ -82,7 +86,7 @@ def filter_cells(
             remove.append(c)
             continue
 
-        if not (roundness_range[0] <= min(dy/dx, dx/dy) <= roundness_range[1]):
+        if not (min_roundness <= min(dy/dx, dx/dy)):
             remove.append(c)
             continue
 
@@ -100,20 +104,23 @@ def filter_cells(
                 else:
                     hull = sp.spatial.ConvexHull(loc[:,[0,1]]).volume
 
-            V_hull = hull + dy + dx + 1.0
-            V_voxels = voxels * Ry * Rx
-        elif rank == 3:
-            hull = sp.spatial.ConvexHull(loc).volume
-            
-            A_zy = sp.spatial.ConvexHull(loc[:,[0,1]]).volume
-            A_zx = sp.spatial.ConvexHull(loc[:,[0,2]]).volume
-            A_yx = sp.spatial.ConvexHull(loc[:,[0,1]]).volume
+                V_hull = hull + dy + dx + 1.0
+                V_voxels = voxels * Ry * Rx
+            elif rank == 3:
+                hull = sp.spatial.ConvexHull(loc).volume
+                
+                A_zy = sp.spatial.ConvexHull(loc[:,[0,1]]).volume
+                A_zx = sp.spatial.ConvexHull(loc[:,[0,2]]).volume
+                A_yx = sp.spatial.ConvexHull(loc[:,[0,1]]).volume
 
-            V_hull = hull + (A_zy + A_zx + A_yx) + (dz + dy + dx) + 1.0
-            V_voxels = voxels * Rz * Ry * Rx
+                V_hull = hull + (A_zy + A_zx + A_yx) + (dz + dy + dx) + 1.0
+                V_voxels = voxels * Rz * Ry * Rx
+            else:
+                remove.append(c)
+                continue
 
-        if V_voxels / V_hull < min_convexity:
-            remove.append(c)
-            continue
+            if V_voxels / V_hull < min_convexity:
+                remove.append(c)
+                continue
     return remove
 

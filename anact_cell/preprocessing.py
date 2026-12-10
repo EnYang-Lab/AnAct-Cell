@@ -7,7 +7,6 @@ import logging
 import numpy as np
 import skimage as ski
 import tifffile as tf
-import itertools as it
 import psfmodels as pm
 import matplotlib as mpl
 import multiprocessing as mp
@@ -16,9 +15,10 @@ import matplotlib.pyplot as plt
 from tqdm import tqdm
 from pathlib import Path
 from functools import partial
+from dask.distributed import as_completed
 
-from .io import read_file, read_dims, load_memmap, copy_to_memmap, delete_memmap, load_params, save_params
-from .utils import format_log
+from .io import read_file, read_dims, load_memmap, copy_to_memmap, delete_memmap, save_params
+from .utils import format_log, create_batches
 from .params import Params, DeconvolveParams
 from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE, REF_IMG_FILE, MICROSCOPES
 
@@ -34,7 +34,7 @@ def preprocess_data(
     ) -> Params:
 
     if params.preprocessed and params.skip_completed:
-        params = load_params(params)
+        log.info('Skipping preprocessing')
         return params
 
     if params.microscope == MICROSCOPES.TWO_PHOTON:
@@ -44,6 +44,7 @@ def preprocess_data(
     else:
         log.error("Microscopy type '%s' not recognized", params.microscope)
         raise ValueError
+    params.preprocessed = True
     save_params(params)
     return params
 
@@ -256,12 +257,12 @@ def preprocess_2p_data(
 
     files   = sorted([f for f in params.input_dir if f.suffix == params.filetype])
     pfxn    = partial(batch_scan, files=files, steps=thresholding_params.steps)
-    batches = it.batched(range(len(files)), params.b_size)
+    batches = create_batches(range(len(files)), params.b_size)
 
     distributions = []
     jobs = params.dask.client.map(pfxn, batches)
-    for result in tqdm(as_completed(jobs), total=len(batches), desc=format_log('Scanning images')):
-        distributions.extend(result)
+    for job in tqdm(as_completed(jobs), total=len(batches), desc=format_log('Scanning images')):
+        distributions.extend(job.result())
     graph_distributions(distributions, params)
 
     clip_threshold = find_clip_threshold(params)

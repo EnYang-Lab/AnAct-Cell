@@ -84,6 +84,22 @@ def safe_input(
             log.info('Input must be of type %s. Try again', dtype)
     return
 
+def create_batches(
+    arr:    list,
+    b_size: int
+    ) -> list[list]:
+
+    q, r = divmod(len(arr), b_size)
+    Lb   = q if r == 0 else q + 1
+
+    batches = [
+        [arr[i] for i in range(
+            b * b_size,
+            min((b+1) * b_size, len(arr)))
+        ] for b in range(Lb)
+    ]
+    return batches
+
 def format_log(
     message: str
     ) -> str:

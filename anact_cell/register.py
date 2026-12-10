@@ -3,9 +3,8 @@ Copyright © 2026 AndrejLozevski
 """
 
 import logging
-import voluseg
 
-from .io import load_voluseg_params, load_params, save_params, load_mean
+from .io import load_voluseg_params, save_params, load_mean
 from .params import Params
 
 log = logging.getLogger(__name__)
@@ -14,9 +13,10 @@ log = logging.getLogger(__name__)
 def register(
     params: Params
     ) -> Params:
+    import voluseg
 
     if params.registered and params.skip_completed:
-        params = load_params(params)
+        log.info('Skipping registration')
         return params
 
     voluseg_params = load_voluseg_params(params)

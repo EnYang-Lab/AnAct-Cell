@@ -201,8 +201,9 @@ class Params:
             self.output_dir = Path(self.output_dir)
 
         if self.dask.client is None:
-            log.error("Dask client not initialized")
-            raise ValueError
+            self.dask.client = Client()
+            #log.error("Dask client not initialized")
+            #raise ValueError
 
         if self.filetype not in EXTS.list():
             log.warning("Input data filetype '%s' not recognized. Unexpected behavior may occur", self.filetype)
@@ -231,7 +232,7 @@ class Params:
                 log.error("PSF cannot have a width of even size")
                 raise ValueError
 
-            if not self.preprocessing.deconvolve.psf.ndim == 2:
+            if not self.preprocessing.deconvolve.psf.ndim in [2, 3]:
                 log.error("PSFs of dimension %s are not currently supported", self.preprocessing.deconvolve.psf.ndim)
                 raise ValueError
             
@@ -337,7 +338,8 @@ default_filtering_params = FilteringParams(
 
 default_activity_params = {
     'detrending':   'robust',
-    'thr_mask':     0.75
+    'thr_mask':     0.75,
+    'ds':           1
 }
 
 default_anatomy_params = AnatomyParams(
