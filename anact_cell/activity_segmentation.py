@@ -15,6 +15,7 @@ def segment_by_activity(
     ) -> Params:
     import voluseg
 
+    params.dask.init_client()
     if params.activity_segmented and params.skip_completed:
         log.info('Skipping activity segmentation')
         return params

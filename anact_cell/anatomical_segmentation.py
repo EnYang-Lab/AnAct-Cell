@@ -14,11 +14,12 @@ from pathlib import Path
 from functools import partial
 from dask.distributed import Client, as_completed
 from suite2p.run_s2p import run_s2p
-from suite2p.extraction import enhanced_mean_image, preprocess, oasis
+from suite2p.detection import detect
+from suite2p.extraction import enhanced_mean_image, preprocess, oasis, create_masks_and_extract
 from suite2p.classification import classify, builtin_classfile
 
 from .io import load_suite2p_params, save_params, create_combined_fixed
-from .utils import norm_uint16
+from .utils import norm_uint16, format_log
 from .params import Params
 from .constants import ANATOMY_METHODS
 
@@ -26,14 +27,14 @@ log = logging.getLogger(__name__)
 
 
 def run_topseg_on_plane(
-    ref_img:   np.ndarray,
-    mask_cell: np.ndarray,
+    z:         int,
     min_size:  int,
-    z:         int
+    mask_cell: np.ndarray,
+    img:       np.ndarray
     ) -> tuple[np.ndarray, int]:
     
     r     = mask_cell.shape[0] // 2
-    data  = norm_uint16(ref_img[z,:,:]) 
+    data  = norm_uint16(img[z,:,:]) 
     padd  = np.pad(data, pad_width=r, mode='constant', constant_values=0)
     cells = np.zeros(padd.shape, bool)
 
@@ -45,7 +46,7 @@ def run_topseg_on_plane(
     
     roi = 1
     for i in range(np.max(data), np.min(data), -1):
-        stratum  = (pad == i).astype(np.uint8)
+        stratum  = (padd == i).astype(np.uint8)
         stratum *= peak_mask
 
         if np.sum(stratum) > 0:
@@ -64,7 +65,7 @@ def run_topseg_on_plane(
                     my = int(np.median(cy))
                     mx = int(np.median(cx))
 
-                    cell = np.zeros(pad.shape, bool)
+                    cell = np.zeros(padd.shape, bool)
                     cell[my-r:my+r+1, mx-r:mx+r+1] = mask_cell
                     cell *= bin_mask
                     dilated = sp.ndimage.binary_dilation(cell)
@@ -75,7 +76,7 @@ def run_topseg_on_plane(
                         peak_mask[dilated] = False
                         
     rois = cells[r:-r, r:-r]
-    return cells, z
+    return rois, z
 
 def run_topseg(
     ref_img:    np.ndarray,
@@ -84,6 +85,7 @@ def run_topseg(
     min_size:   int,
     blur_sigma: float,
     shape:      tuple,
+    client:     Client
     ) -> np.ndarray:
 
     Lz, Ly, Lx = shape
@@ -92,10 +94,15 @@ def run_topseg(
         ref_img = sp.ndimage.gaussian_filter(ref_img, sigma=(0.0, blur_sigma, blur_sigma))
     ref_img *= mask_img
 
-    pfxn = partial(run_topseg_on_plane, ref_img=ref_img, mask_cell=mask_cell, min_size=min_size)
+    pfxn = partial(
+        run_topseg_on_plane,
+        min_size=min_size,
+        mask_cell=mask_cell,
+        img=ref_img
+    )
 
     rois = np.zeros((Lz,Ly,Lx), np.int32)
-    jobs = params.dask.client.map(pfxn, range(Lz))
+    jobs = client.map(pfxn, range(Lz))
     for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Segmenting planes with TopSeg')):
         cells, z = job.result()
         rois[z,:,:] = cells
@@ -114,27 +121,30 @@ def calc_compact(
     return (peri ** 2) / (4 * np.pi * area)
 
 def build_stat_on_plane(
+    z:        int,
     path:     Path,
     rois:     np.ndarray,
-    min_size: int,
-    z:        int
+    min_size: int
     ) -> None:
+
+    path = path / 'suite2p' / f'plane{z}'
+    path.mkdir(exist_ok=True) 
 
     rois = rois[z,:,:]
     stat = []
-    for i in np.unqiue(rois):
+    for i in np.unique(rois):
         if i <= 0:
             continue
 
         mask = (rois == i)
         
-        ypix, xpix = np.nonzero(mask).astype(np.int64)
+        ypix, xpix = np.array(np.nonzero(mask)).astype(np.int64)
         ymed, xmed = np.median(ypix), np.median(xpix)
         npix       = len(xpix)
 
         yrad = int(math.ceil((np.max(ypix) - np.min(ypix)) / 2))
         xrad = int(math.ceil((np.max(xpix) - np.min(xpix)) / 2))
-        lam  = mask[ypix, xpix].astaype(np.float32)
+        lam  = mask[ypix, xpix].astype(np.float32)
 
         aspect_ratio = 2 * yrad / (0.01 + yrad + xrad)
         compact = calc_compact(mask)
@@ -152,7 +162,7 @@ def build_stat_on_plane(
                 'aspect_ratio': aspect_ratio
             })
 
-    with open(path / 'suite2p' / f'plane{z}' / 'stat.npy', 'wb') as file:
+    with open(path / 'stat.npy', 'wb') as file:
         np.save(file, np.array(stat))
         file.flush()
     return
@@ -162,9 +172,10 @@ def build_stat(
     rois:     np.ndarray,
     min_size: int,
     Lz:       int,
-    client:   Client,
+    client:   Client
     ) -> None:
 
+    (path / 'suite2p').mkdir(exist_ok=True) 
     pfxn = partial(build_stat_on_plane, path=path, rois=rois, min_size=min_size)
 
     jobs = client.map(pfxn, range(Lz))
@@ -173,10 +184,11 @@ def build_stat(
     return 
 
 def build_ops_on_plane(
+    z:        int,
     path:     Path,
     mean_img: np.ndarray,
-    ops:      dict,
-    z:        int
+    Lt:       int,
+    ops:      dict
     ) -> None:
 
     path = path / 'suite2p' / f'plane{z}'
@@ -186,6 +198,7 @@ def build_ops_on_plane(
     ops['reg_file']     = path / 'data.bin'
     ops['input_format'] = 'binary'
     ops['meanImg']      = mean_img[z,:,:]
+    ops['nframes']      = Lt
 
     with open(path / 'ops.npy', 'wb') as file:
         np.save(file, ops)
@@ -197,10 +210,11 @@ def build_ops(
     mean_img: np.ndarray,
     ops:      dict,
     Lz:       int,
+    Lt:       int,
     client:   Client,
     ) -> None:
 
-    pfxn = partial(build_ops_on_plane, path=path, mean_img=mean_img, ops=ops)
+    pfxn = partial(build_ops_on_plane, path=path, mean_img=mean_img, Lt=Lt, ops=ops)
 
     jobs = client.map(pfxn, range(Lz))
     for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building ops.npy files')):
@@ -208,15 +222,16 @@ def build_ops(
     return 
 
 def run_suite2p_on_plane(
-    path: Path,
-    z:    int
+    z:    int,
+    path: Path
     ) -> None:
 
     path = path / 'suite2p' / f'plane{z}'
-    ops  = np.load(path / 'ops.npy',  allow_pickle=True)
+    ops  = np.load(path / 'ops.npy',  allow_pickle=True).item()
     stat = np.load(path / 'stat.npy', allow_pickle=True)
 
-    stat, F, Fneu, _, _ = create_masks.and_extract(ops=ops, stat=stat)
+    ops, stat = detect(ops)
+    stat, F, Fneu, _, _ = create_masks_and_extract(ops=ops, stat=stat)
     np.save(path / 'stat.npy', stat)
     np.save(path / 'F.npy',    F)
     np.save(path / 'Fneu.npy', Fneu)
@@ -254,6 +269,9 @@ def run_suite2p(
     client: Client,
     ) -> None:
 
+    test = run_suite2p_on_plane(0, path=path)
+    raise Exception
+    input('cekaj')
     pfxn = partial(run_suite2p_on_plane, path=path)
 
     jobs = client.map(pfxn, range(Lz))
@@ -286,6 +304,7 @@ def segment_by_anatomy(
     params: Params
     ) -> Params:
 
+    params.dask.init_client()
     if params.anatomy_segmented and params.skip_completed:
         log.info('Skipping anatomical segmentation')
         return params
@@ -297,11 +316,12 @@ def segment_by_anatomy(
     anatomy_params = params.anatomy
 
     if anatomy_params.method == ANATOMY_METHODS.TOPSEG:
-        rois = run_topseg(ref_img, params.mask_img, anatomy_params.roi_mask, anatomy_params.min_size, anatomy_params.blur_sigma)
+        rois = run_topseg(ref_img, params.mask_img, anatomy_params.roi_mask, anatomy_params.min_size, anatomy_params.blur_sigma, params.shape.unpack()[1:], params.dask.client)
 
         build_stat(params.output_dir, rois, anatomy_params.min_size, params.shape.Lz, params.dask.client)
 
-        build_ops(params.output_dir, params.mean_img, anatomy_params.s2p_ops, params.shape.Lz, params.dask.client)
+        anatomy_params.s2p_ops['reg_file'] = params.reg_dir
+        build_ops(params.output_dir, params.mean_img, anatomy_params.s2p_ops, params.shape.Lz, params.shape.Lt, params.dask.client)
 
         run_suite2p(params.output_dir, params.shape.Lz, params.dask.client)
     elif anatomy_params.method == ANATOMY_METHODS.CELLPOSE:

@@ -68,5 +68,12 @@ class _ANATOMICAL_IMG_TYPES:
         return self.REF_IMG, self.MEAN_IMG
 ANATOMICAL_IMG_TYPES = _ANATOMICAL_IMG_TYPES()
 
+class _REGISTRATION_TYPES:
+    ANTS = 'ants'
+    PXC  = 'pxc'
+    def list(self):
+        return self.ANTS, self.PXC
+REGISTRATION_TYPES = _REGISTRATION_TYPES()
+
 S2P_OPS = default_ops()
 

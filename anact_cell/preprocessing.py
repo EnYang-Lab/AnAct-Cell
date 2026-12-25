@@ -33,6 +33,7 @@ def preprocess_data(
     params: Params
     ) -> Params:
 
+    params.dask.init_client()
     if params.preprocessed and params.skip_completed:
         log.info('Skipping preprocessing')
         return params
@@ -301,8 +302,8 @@ def create_psf(
         psf = pm.make_psf(**ops)
     elif isinstance(params.psf, np.ndarray):
         psf_source = 'custom'
+        psf = params.psf.astype(np.float32)
 
-    psf = params.psf.astype(np.float32)
     return psf, psf_source
 
 def deconvolve(

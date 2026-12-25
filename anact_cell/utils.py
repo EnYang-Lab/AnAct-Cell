@@ -20,14 +20,20 @@ def normalize(
     clip:       bool
     ) -> np.ndarray:
 
+    if vmin is None:
+        vmin = arr.min()
+    if vmax is None:
+        vmax = arr.max()
+
     arr = arr.astype(np.float32)
     if not vmin:
         vmin = arr.min()
     if not vmax:
         vmax = arr.max()
     if vmin == vmax:
-        log.error("Cannot normalize array where vmin equals vmax")
-        raise ZeroDivisionError
+        return np.zeros_like(arr, dtype=np.float32)
+        #log.error("Cannot normalize array where vmin equals vmax")
+        #raise ZeroDivisionError
 
     if clip:
         arr = np.clip(arr, vmin, vmax)
@@ -56,7 +62,7 @@ def norm_uint16(
     arr: np.ndarray
     ) -> np.ndarray:
 
-    arr = normalize(arr, clip=False)
+    arr = normalize(arr, vmin=arr.min(), vmax=arr.max(), clip=False)
     arr *= 65535
     arr = np.round(arr).astype(np.uint16)
     return arr

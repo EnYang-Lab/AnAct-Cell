@@ -8,6 +8,7 @@ import logging
 
 import h5py as hp
 import numpy as np
+import scipy as sp
 import tifffile as tf
 
 from tqdm import tqdm
@@ -18,7 +19,7 @@ from dask.distributed import Client
 
 from .utils import format_log
 from .params import Params, default_params
-from .constants import EXTS
+from .constants import EXTS, REGISTRATION_TYPES
 
 log = logging.getLogger(__name__)
 
@@ -138,8 +139,10 @@ def load_mask(
     path = params.output_dir / 'volume0.hdf5'
     with hp.File(path, 'r') as file:
         mask = file['volume_mask'][:]
-        if params.activity['ds'] >= 1:
-            mask = sp.ndimage.zoom(mask, params.activity['ds'], order=0)
+
+        ds = params.activity['ds']
+        if ds >= 1:
+            mask = sp.ndimage.zoom(mask, (1,ds,ds), order=0)
     return mask
 
 def load_mean(
@@ -149,8 +152,10 @@ def load_mean(
     path = params.output_dir / 'volume0.hdf5'
     with hp.File(path, 'r') as file:
         mean = file['volume_mean'][:].astype(np.float32)
-        if params.activity['ds'] >= 1:
-            mean = sp.ndimage.zoom(mean, params.activity['ds'], order=3)
+
+        ds = params.activity['ds']
+        if ds >= 1:
+            mean = sp.ndimage.zoom(mean, (1,ds,ds), order=3)
     return mean
 
 def load_suite2p_data(
@@ -220,8 +225,9 @@ def load_suite2p_params(
     ) -> Params:
 
     ops = params.anatomy.s2p_ops
+    data_dir = params.reg_dir if params.reg_dir is not None else params.input_dir
     updates = {
-        'data_path':    [params.input_dir],
+        'data_path':    [data_dir],
         'save_path0':   str(params.output_dir),
         'fast_disk':    str(params.output_dir),
         'reg_file':     str(params.output_dir),
@@ -258,12 +264,17 @@ def load_voluseg_params(
     ) -> dict:
     import voluseg
 
+    data_dir = params.input_dir if params.registration.registration_type == REGISTRATION_TYPES.ANTS else params.reg_dir
+    reg_level = params.registration.registration_level if params.registration.registration_type == REGISTRATION_TYPES.ANTS else 'none'
+    save_vols = True if params.registration.registration_type == REGISTRATION_TYPES.ANTS else False
+    padding = params.registration.planes_pad if params.registration.registration_type == REGISTRATION_TYPES.ANTS else 0
+
     voluseg_params = voluseg.step0_define_parameters(
-        dir_input    = str(params.input_dir),
+        dir_input    = str(data_dir),
         dir_output   = str(params.output_dir),
-        registration = params.registration.registration,
-        save_volume  = params.registration.save_volume,
-        planes_pad   = params.registration.planes_pad,
+        registration = reg_level,
+        save_volume  = save_vols,
+        planes_pad   = padding,
         opts_ants    = params.registration.ops_ants,
 
         diam_cell    = params.anatomy.diameter * (params.resolution.Rx + params.resolution.Ry) / 2,
@@ -366,7 +377,7 @@ def create_combined_fixed(
 
         xrange = np.arange(dx[k] + ops["xrange"][0], dx[k] + ops["xrange"][-1])
         yrange = np.arange(dy[k] + ops["yrange"][0], dy[k] + ops["yrange"][-1])
-        Vcorr[np.ix_(yrange, xrange)] = ops["Vcorr"]
+        Vcorr[np.ix_(yrange, xrange)] = ops.get("Vcorr", np.zeros_like(ops['meanImg']))
         if "max_proj" in ops:
             max_proj[np.ix_(yrange, xrange)] = ops["max_proj"]
         for j in range(len(stat0)):

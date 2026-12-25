@@ -68,7 +68,7 @@ def remove_rois(
 def filter_and_fuse(
     params: Params
     ) -> Params:
-
+    params.dask.init_client()
     Vrois, Vtraces, VLc = load_voluseg_data(params)
     Srois, Straces, SLc = load_suite2p_data(params)
 

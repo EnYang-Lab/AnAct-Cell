@@ -12,7 +12,7 @@ from pathlib import Path
 from dask.distributed import Client
 
 from .utils import circle_mask
-from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, DEFAULT_PATH, DEFAULT_TEMP_PATH, DEFAULT_TEMP_FILE, DEFAULT_OUTPUT_FILE, DEFAULT_PARAMS_FILE, ANATOMY_METHODS, ANATOMICAL_IMG_TYPES
+from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, DEFAULT_PATH, DEFAULT_TEMP_PATH, DEFAULT_TEMP_FILE, DEFAULT_OUTPUT_FILE, DEFAULT_PARAMS_FILE, ANATOMY_METHODS, ANATOMICAL_IMG_TYPES, REGISTRATION_TYPES
 from dataclasses import dataclass
 
 log = logging.getLogger(__name__)
@@ -82,10 +82,11 @@ class ContrastParams:
 
 @dataclass
 class RegistrationParams:
-    registration: str
-    save_volume:  bool
-    planes_pad:   int
-    ops_ants:     float
+    registration_type:  str
+    registration_level: str
+    planes_pad:         int
+    ops_ants:           dict
+    ops_s2p:            dict
 
 @dataclass
 class PreprocessingParams:
@@ -100,7 +101,7 @@ class AnatomyParams:
     diameter:   float
     min_size:   int
     blur_sigma: float
-    roi_mask:   np.ndarray
+    roi_mask:   np.ndarray | None
     s2p_ops:    dict | None
 
 @dataclass
@@ -135,7 +136,8 @@ class DaskParams:
     cluster_type:       str
 
     def init_client(self):
-        self.client = Client(f'tcp://{self.address}')
+        if self.client is None:
+            self.client = Client(f'tcp://{self.address}')
         return
 
     def close_client(self):
@@ -185,11 +187,6 @@ class Params:
     mean_img: np.ndarray | None
     mask_img: np.ndarray | None
 
-    #def __getstate__(self):
-    #    state = self.__dict__.copy()
-    #    state.pop('task', None)
-    #    return state
-
     def validate(self):
         if isinstance(self.input_dir, str):
             self.input_dir = Path(self.input_dir)
@@ -202,8 +199,6 @@ class Params:
 
         if self.dask.client is None:
             self.dask.client = Client()
-            #log.error("Dask client not initialized")
-            #raise ValueError
 
         if self.filetype not in EXTS.list():
             log.warning("Input data filetype '%s' not recognized. Unexpected behavior may occur", self.filetype)
@@ -217,6 +212,10 @@ class Params:
 
         if self.microscope not in MICROSCOPES.list():
             log.error("Microscopy type '%s' not recognized", self.microscope)
+            raise ValueError
+
+        if self.registration.registration_type not in REGISTRATION_TYPES.list():
+            log.error("Registration type '%s' not recognized", self.registration.registration_type)
             raise ValueError
 
         if self.anatomy.method not in ANATOMY_METHODS.list():
@@ -259,6 +258,10 @@ class Params:
             self.anatomy.min_size = self.anatomy.diameter**2 // 2 
             ops = self.anatomy.s2p_ops
             ops['roidetect'] = False
+            if self.anatomy.roi_mask is None:
+                d = round(self.anatomy.diameter)
+                d = d + 1 if d % 2 == 0 else d
+                self.anatomy.roi_mask = circle_mask(int(d))
         elif self.anatomy.method == ANATOMY_METHODS.CELLPOSE:
             ops = self.anatomy.s2p_ops
             ops['anatomical_only'] = 2
@@ -273,10 +276,11 @@ class Params:
 
 
 default_registration_params = RegistrationParams(
-    registration = 'high',
-    save_volume  = True,
-    planes_pad   = 6,
-    ops_ants     = {}
+    registration_type  = REGISTRATION_TYPES.ANTS,
+    registration_level = 'high',
+    planes_pad         = 6,
+    ops_ants           = {},
+    ops_s2p            = {}
 )
 
 default_thresholding_params = ThresholdingParams(
@@ -347,7 +351,7 @@ default_anatomy_params = AnatomyParams(
     diameter   = 5,
     min_size   = 5,
     blur_sigma = 0.0,
-    roi_mask   = circle_mask(5).astype(np.uint8),
+    roi_mask   = None,
     s2p_ops    = S2P_OPS
 )
 
