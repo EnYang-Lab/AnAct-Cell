@@ -44,7 +44,6 @@ def register(
         log.info('Registration parameters for Suite2p-powered PXC : %s', s2p_params)
 
 
-        params.reg_dir    = params.output_dir / 'voluseg' / 'volumes' / '0'
         params.mean_img   = load_mean(params)
         params.activity   = voluseg_params
         params.registered = True

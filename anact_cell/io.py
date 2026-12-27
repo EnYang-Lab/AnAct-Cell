@@ -11,15 +11,17 @@ import numpy as np
 import scipy as sp
 import tifffile as tf
 
+from copy import copy
 from tqdm import tqdm
 from pathlib import Path
 from natsort import natsorted
+from functools import partial
 from suite2p.io import compute_dydx, save_mat
-from dask.distributed import Client
+from dask.distributed import Client, as_completed
 
 from .utils import format_log
 from .params import Params, default_params
-from .constants import EXTS, REGISTRATION_TYPES
+from .constants import EXTS, REGISTRATION_TYPES, ANATOMY_METHODS
 
 log = logging.getLogger(__name__)
 
@@ -49,40 +51,49 @@ def read_npy(
     
 def read_file(
     filepath: Path,
+    data_key: str = 'data'
     ) -> np.ndarray:
 
-    if filepath.suffix in [EXTS.H5, EXTS.HDF5]:
-        return read_h5(filepath, params.data_key)
-    if filepath.suffix == EXTS.TIF:
-        return read_tif(filepath)
-    if filepath.suffix == EXTS.NPY:
-        return read_npy(filepath)
+    if not Path(filepath).exists():
+        log.error('No file data found in %s', str(filepath))
+        raise FileNotFoundError
 
-    log.error('No file data found in %s', str(filepath))
-    raise FileNotFoundError
+    suffix = Path(filepath).suffix.lower().lstrip('.')
+    if suffix in (EXTS.H5, EXTS.HDF5):
+        return read_h5(filepath, data_key)
+    if suffix == (EXTS.TIF, EXTS.TIFF):
+        return read_tif(filepath)
+    if suffix == EXTS.NPY:
+        return read_npy(filepath)
+    
+    log.error('Unsupported file format: %s', str(filepath))
+    raise ValueError
 
 def read_dims(
     filepath: Path,
+    data_key: str = 'data'
     ) -> tuple:
 
-    shape = read_file(filepath)
+    shape = read_file(filepath, data_key=data_key).shape
     if len(shape) == 3:
         return shape
     if len(shape) == 2:
-        return 1, *shape
+        return (1, *shape)
     
     log.error('Invalid data shape found in %s: %s', str(filepath), shape)
     raise ValueError
 
 def copy_to_memmap(
-    params: Params
+    params:   Params,
+    data_key: str = 'data'
     ) -> None:
     
-    mem = np.memmap(params.temp_dir / params.temp_file, mode='w+', shape=params.shape.unpack(), dtype=params.dtype)
+    params.temp_dir.mkdir(parents=True, exist_ok=True)
+    mem = np.memmap(params.temp_dir / params.temp_file, mode='w+', shape=params.shape.unpack(), dtype=params.data_dtype)
 
     files = sorted([file for file in params.input_dir.iterdir() if file.suffix[1:] == params.filetype])
     for i, file in tqdm(enumerate(files), desc=format_log('Copying files to memory-mapped file')):
-        mem[i,:,:,:] = read_file(file)
+        mem[i,:,:,:] = read_file(file, data_key)
     del mem
     return 
 
@@ -92,7 +103,7 @@ def load_memmap(
     ) -> np.memmap:
 
     mode = 'r' if readonly else 'r+'
-    mem = np.memmap(params.temp_dir / params.temp_file, mode=mode, shape=params.shape.unpack(), dtype=params.dtype)
+    mem = np.memmap(params.temp_dir / params.temp_file, mode=mode, shape=params.shape.unpack(), dtype=params.data_dtype)
     return mem
 
 def delete_memmap(
@@ -105,7 +116,7 @@ def delete_memmap(
 
     try:
         os.remove(filepath)
-    except e as Exception:
+    except Exception as e:
         log.error('Error occured when attempting to delete memmap file')
         raise e
     return
@@ -113,12 +124,18 @@ def delete_memmap(
 def save_params(
     params: Params
     ) -> None:
-    if isinstance(params.dask.client, Client):
-        params.dask.client.close()
-        params.dask.client = None
 
-    with open(params.output_dir / params.params_file, 'wb') as file:
-        pickle.dump(params, file)
+    current             = copy(params)
+    current.dask        = copy(params.dask)
+    current.dask.client = None
+
+    params.output_dir.mkdir(parents=True, exist_ok=True)
+    dest = params.output_dir / params.params_file
+    temp = dest.with_suffix(dest.suffix + '.tmp')
+
+    with open(temp, 'wb') as file:
+        pickle.dump(current, file)
+    os.replace(temp, dest)
     return
 
 def load_params(
@@ -143,7 +160,7 @@ def load_mask(
         ds = params.activity['ds']
         if ds >= 1:
             mask = sp.ndimage.zoom(mask, (1,ds,ds), order=0)
-    return mask
+    return mask.astype(bool)
 
 def load_mean(
     params: Params
@@ -176,7 +193,13 @@ def load_suite2p_data(
         s2p_ops['Lx'] % Lx == 0,
         (s2p_ops['Ly'] // Ly) * (s2p_ops['Lx'] // Lx) >= Lz
     ]):
-        log.error('Suite2p output data does not match shape of input data')
+        log.error('Suite2p output data does not match shape of input data: %s, %s, %s, %s', params.shape.unpack(), cell_traces.shape, (s2p_ops['nplanes'], s2p_ops['Ly'], s2p_ops['Lx']), [
+            cell_traces.shape[1] == Lt,
+            s2p_ops['nplanes'] == Lz,
+            s2p_ops['Ly'] % Ly == 0,
+            s2p_ops['Lx'] % Lx == 0,
+            (s2p_ops['Ly'] // Ly) * (s2p_ops['Lx'] // Lx) >= Lz
+        ])
         raise ValueError
     Lc = cell_traces.shape[0]
 
@@ -221,25 +244,26 @@ def load_voluseg_data(
     return rois, cell_traces, Lc
 
 def load_suite2p_params(
-    params: Params
+    params:   Params,
+    data_key: str = 'data'
     ) -> Params:
 
-    ops = params.anatomy.s2p_ops
-    data_dir = params.reg_dir if params.reg_dir is not None else params.input_dir
-    updates = {
+    ops      = params.anatomy.s2p_ops
+    data_dir = params.input_dir if params.reg_dir is None else params.reg_dir
+    updates  = {
         'data_path':    [data_dir],
         'save_path0':   str(params.output_dir),
         'fast_disk':    str(params.output_dir),
         'reg_file':     str(params.output_dir),
         'ops_path':     str(params.output_dir),
 
-        'h5py_key':     params.data_key,
+        'h5py_key':     data_key,
         'input_format': params.filetype,
 
         'delete_bin':       False,
         'combined':         False,
         'do_registration':  False,
-        'roidetect':        True,
+        'roidetect':        params.anatomy.method != ANATOMY_METHODS.TOPSEG,
         'spikedetect':      True,
         'rerun_pipeline':   False,
         'allow_overlap':    True,
@@ -258,6 +282,50 @@ def load_suite2p_params(
 
     ops.update(updates)
     return params
+
+def save_reg_file(
+    t:           int,
+    plane_paths: list,
+    shape:       tuple[int,int],
+    reg_dir:     Path,
+    reg_key:     str
+    ) -> None:
+
+    Ly, Lx = shape
+    img = np.stack([
+        np.memmap(plane_path, dtype=np.int16, mode='r').reshape(-1, Ly, Lx)[t]
+        for plane_path in plane_paths
+    ], axis=0)
+
+    reg_dir.mkdir(parents=True, exist_ok=True)
+    filepath = reg_dir / f'img_{t:05d}.h5'
+    with hp.File(filepath, 'w+') as file:
+        file.create_dataset(reg_key, data=img)
+    return
+
+def save_reg_files(
+    params: Params
+    ) -> None:
+
+    reg_dir = params.reg_dir
+    s2p_dir = params.output_dir / 'suite2p'
+
+    plane_bins, shape, Lt = load_reg_bin(s2p_dir)
+
+    plane_paths = [b.filename for b in plane_bins]
+    Lz          = len(plane_bins) 
+
+    pfxn = partial(
+        save_reg_file,
+        plane_paths=plane_paths,
+        shape=shape,
+        reg_dir=reg_dir,
+        reg_key=params.reg_key
+    )
+    jobs = params.dask.client.map(pfxn, range(Lt))
+    for job in tqdm(as_completed(jobs), total=Lt, desc=format_log('Saving registered movie')):
+        job.result()
+    return
 
 def load_voluseg_params(
     params: Params
@@ -311,8 +379,6 @@ def save_fused_data(
     VLc = len(act_ids)
     FLc = SLc + VLc
 
-    params.client = None
-    
     with hp.File(params.output_dir / params.output_file, 'w') as file:
         file.create_dataset('rois',       data=rois)
         file.create_dataset('traces',     data=traces)

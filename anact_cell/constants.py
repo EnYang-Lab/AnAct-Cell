@@ -6,6 +6,7 @@ from pathlib import Path
 from suite2p.run_s2p import default_ops
 
 DEFAULT_PATH      = Path.cwd()
+DEFAULT_REG_PATH  = Path.cwd() / 'reg_files'
 DEFAULT_TEMP_PATH = Path('/tmp/anact-cell')
 
 DEFAULT_TEMP_FILE       = '__raw_movie.dat'
@@ -22,6 +23,7 @@ TIF_4D = {'imagej': True, 'metadata': {'axes': 'TZYX'}}
 
 class _EXTS:
     HDF5 = 'hdf5'
+    TIFF = 'tiff'
     TIF  = 'tif'
     NPY  = 'npy'
     DAT  = 'dat'

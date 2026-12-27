@@ -6,6 +6,7 @@ import logging
 
 import numpy as np
 
+from pathlib import Path
 from typing import TypeVar
 from datetime import datetime
 
@@ -129,4 +130,17 @@ def format_time(
     else:
         return f"{secs:.2f}s"
 
+def prep_dir(
+    _dir,
+    mkdir=False
+    ) -> Path:
+
+    if isinstance(_dir, str):
+        _dir = Path(_dir)
+    if mkdir:
+        _dir = _dir.mkdir(_dir, exist_ok=True)
+    elif not _dir.exists():
+        log.error('Input directory does not exist')
+        raise FileNotFoundError
+    return
 

@@ -2,17 +2,17 @@
 Copyright © 2026 AndrejLozevski
 """
 
-import pickle
 import logging
 
 import h5py as hp
 import numpy as np
 
 from pathlib import Path
+from copy import copy, deepcopy
 from dask.distributed import Client
 
-from .utils import circle_mask
-from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, DEFAULT_PATH, DEFAULT_TEMP_PATH, DEFAULT_TEMP_FILE, DEFAULT_OUTPUT_FILE, DEFAULT_PARAMS_FILE, ANATOMY_METHODS, ANATOMICAL_IMG_TYPES, REGISTRATION_TYPES
+from .utils import circle_mask, prep_dir
+from .constants import EXTS, LABELS, DTYPES, MICROSCOPES, S2P_OPS, DEFAULT_PATH, DEFAULT_REG_PATH, DEFAULT_TEMP_PATH, DEFAULT_TEMP_FILE, DEFAULT_OUTPUT_FILE, DEFAULT_PARAMS_FILE, ANATOMY_METHODS, ANATOMICAL_IMG_TYPES, REGISTRATION_TYPES
 from dataclasses import dataclass
 
 log = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ class FilteringParams:
 @dataclass
 class DaskParams:
     client:             Client | None
-    address:            str
+    address:            str    | None
     n_workers:          int
     n_cores_per_worker: int
     memory_limit:       str
@@ -137,7 +137,15 @@ class DaskParams:
 
     def init_client(self):
         if self.client is None:
-            self.client = Client(f'tcp://{self.address}')
+            if self.address is not None:
+                address = self.address if 'tcp://' in self.address else f'tcp://{address}'
+                self.client = Client(address)
+            else:
+                self.client = Client(
+                    n_workers=self.n_workers,
+                    threads_per_worker=self.n_cores_per_worker,
+                    memory_limit=self.memory_limit
+                )
         return
 
     def close_client(self):
@@ -158,6 +166,7 @@ class Params:
 
     filetype:   str
     data_key:   str
+    reg_key:    str
     data_dtype: str
     shape:      Shape
     resolution: Resolution
@@ -187,27 +196,26 @@ class Params:
     mean_img: np.ndarray | None
     mask_img: np.ndarray | None
 
+    def __post_init__(self):
+        for key in ('registration', 'preprocessing', 'anatomy', 'activity', 'filtering'):
+            setattr(self, key, deepcopy(getattr(self, key)))
+        self.dask = copy(self.dask)
+        return
+
     def validate(self):
-        if isinstance(self.input_dir, str):
-            self.input_dir = Path(self.input_dir)
-
-        if isinstance(self.temp_dir, str):
-            self.temp_dir = Path(self.temp_dir)
-
-        if isinstance(self.output_dir, str):
-            self.output_dir = Path(self.output_dir)
-
-        if self.dask.client is None:
-            self.dask.client = Client()
+        self.input_dir  = prep_dir(self.input_dir,  False)
+        self.temp_dir   = prep_dir(self.temp_dir,   True)
+        self.reg_dir    = prep_dir(self.reg_dir,    True)
+        self.output_dir = prep_dir(self.output_dir, True)
 
         if self.filetype not in EXTS.list():
             log.warning("Input data filetype '%s' not recognized. Unexpected behavior may occur", self.filetype)
 
         if self.data_dtype not in DTYPES.list():
-            log.warning("Input data dtype '%s' not recognized. Unexpected behavior may occur", self.dtype)
+            log.warning("Input data dtype '%s' not recognized. Unexpected behavior may occur", self.data_dtype)
 
         if self.label_type not in LABELS.list():
-            log.error("Fluorescent labeling option '%s' not recognized", self.labels)
+            log.error("Fluorescent labeling option '%s' not recognized", self.label_type)
             raise ValueError
 
         if self.microscope not in MICROSCOPES.list():
@@ -227,7 +235,7 @@ class Params:
             raise ValueError
 
         if isinstance(self.preprocessing.deconvolve.psf, np.ndarray):
-            if not self.preprocessing.deconvolve.psf.size % 2 == 1:
+            if not all(dim % 2 == 1 for dim in self.preprocessing.deconvolve.psf.shape):
                 log.error("PSF cannot have a width of even size")
                 raise ValueError
 
@@ -255,7 +263,7 @@ class Params:
             return
 
         if self.anatomy.method == ANATOMY_METHODS.TOPSEG:
-            self.anatomy.min_size = self.anatomy.diameter**2 // 2 
+            self.anatomy.min_size = int(self.anatomy.diameter**2 // 2)
             ops = self.anatomy.s2p_ops
             ops['roidetect'] = False
             if self.anatomy.roi_mask is None:
@@ -357,7 +365,7 @@ default_anatomy_params = AnatomyParams(
 
 default_dask_params = DaskParams(
     client             = None,
-    address            = '127.0.0.1',
+    address            = None,
     n_workers          = 64,
     n_cores_per_worker = 2,
     memory_limit       = '8GB',
@@ -367,7 +375,7 @@ default_dask_params = DaskParams(
 default_params = Params(
     input_dir   = DEFAULT_PATH,
     output_dir  = DEFAULT_PATH,
-    reg_dir     = DEFAULT_PATH,
+    reg_dir     = DEFAULT_REG_PATH,
     temp_dir    = DEFAULT_TEMP_PATH,
     temp_file   = DEFAULT_TEMP_FILE,
     output_file = DEFAULT_OUTPUT_FILE,
@@ -376,6 +384,7 @@ default_params = Params(
     filetype   = EXTS.H5,
     data_key   = 'data',
     data_dtype = DTYPES.UINT16,
+    reg_key    = 'volume',
     shape      = Shape(0, 0, 0, 0),
     resolution = Resolution(1.0, 1.0, 0.406, 0.406),
 
@@ -405,4 +414,7 @@ default_params = Params(
     mean_img       = None,
     mask_img       = None
 )
+
+def get_default_params() -> Params:
+    return deepcopy(default_params)
 
