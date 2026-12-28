@@ -8,11 +8,10 @@ import skimage as ski
 
 from tqdm import tqdm
 from functools import partial
-#from dask.distributed import as_completed
-from distributed import as_completed
+from dask.distributed import as_completed
 
 from .io import load_suite2p_data, load_voluseg_data, load_mask, save_fused_data, save_params
-from .utils import create_batches, format_log
+from .utils import create_batches, format_log, pnormalize
 from .params import Params
 from .filtering import local_standard_deviation, filter_cells
 from .constants import ANATOMICAL_IMG_TYPES
@@ -24,30 +23,17 @@ def adjust_rois(
     arr:  np.ndarray
     ) -> tuple[np.ndarray, list[int], list[int]]:
 
-    uniq = np.unique(arr)
-    uniq = uniq[uniq != -1]
-    if uniq.size == 0:
-        return np.zeros_like(arr, dtype=arr.dtype)
-    assert all(uniq >= 0)
+    uniq = np.unique(arr[arr > 0])
+    out  = np.full(arr.shape, -1, dtype=np.int64)
+    rois = arr >= 0
 
-    lmin = 0
-    lmax = int(uniq.max())
-
-    offs   = lmin
-    lut    = np.arange(lmax - lmin + 1, dtype=arr.dtype)
-    lut[:] = -999
-
-    lut[uniq - offs] = np.arange(len(uniq)) + offs
-
-    out       = arr.copy()
-    mask      = (arr >= lmin) & (arr <= lmax)
-    out_vals  = arr[mask] - offs
-    out[mask] = lut[out_vals.astype(np.int64)]
-
-    full    = np.arange(lmin, lmax +1)
-    mask    = np.in1d(full, uniq, assume_unique=True)
-    missing = full[~mask].tolist()
+    if uniq.size:
+        out[rois] = np.searchsorted(uniq, arr[rois])
+        missing   = np.setdiff1d(np.arange(int(uniq[-1]) + 1), uniq).tolist()
+    else:
+        missing = []
     return out, uniq, missing
+
 
 def remove_rois(
     arr:  np.ndarray,
@@ -55,14 +41,8 @@ def remove_rois(
     keep: bool
     ) -> np.ndarray:
 
-    if keep:
-        keep = np.array(rois)
-        mask = np.isin(arr, rois)
-        arr[~mask] = arr.min()
-    else:
-        lookup = np.zeros(arr.max() + 1, bool)
-        lookup[rois] = True
-        arr[lookup[arr]] = arr.min()
+    selected = np.isin(arr, rois)
+    arr[~selected if keep else selected] = -1
     return arr
 
 def filter_and_fuse(
@@ -86,7 +66,7 @@ def filter_and_fuse(
             log.info('Removing anatomically-derived cells outside of activity mask')
             Vmask = load_mask(params)
 
-            Srois[~Vmask] = Srois.min()
+            Srois[~Vmask] = -1
             Srois, keep, _ = adjust_rois(Srois)
             Straces = Straces[keep,:]
             SLc = len(keep)
@@ -128,7 +108,7 @@ def filter_and_fuse(
                 vol=img
             )
 
-            anat_img = np.empty(params.shape.unpack()[1:], bool)
+            anat_img = np.empty(params.shape.unpack()[1:], np.float32)
             jobs = params.dask.client.map(pfxn, range(params.shape.Lz))
             for job in tqdm(as_completed(jobs), total=params.shape.Lz, desc=format_log('Building anatomical img')):
                 z, plane = job.result()
@@ -140,7 +120,7 @@ def filter_and_fuse(
 
             w1, w2   = filtering_params.anatomy_weights
             anat_img = anat_img * w1 + norm_img * w2
-            mask     = anat_img >= np.percentile(anat_img, params.anatomy_percentile)
+            mask     = anat_img >= np.percentile(anat_img, filtering_params.anatomy_percentile)
 
             Vrois[~mask] = Vrois.min()
             Vrois, keep, _ = adjust_rois(Vrois)
@@ -178,23 +158,22 @@ def filter_and_fuse(
     else:
         params.cells_filtered = False
 
-    Smask = Srois > Srois.min()
+    Smask = Srois > -1
     Vrois[Smask] = Vrois.min()
-    Vrois = ski.morphology.remove_small_objects(Vrois + 1, filtering_params.voxels_range[0]) - 1
+    _rois, _sizes = np.unique(Vrois[Vrois >= 0], return_counts=True)
+    Vrois = remove_rois(Vrois, _rois[_sizes < filtering_params.voxels_range[0]], keep=False)
     Vrois, keep, _ = adjust_rois(Vrois)
     Vtraces = Vtraces[keep,:]
     VLc = len(keep)
     log.info('Removed %s redundant activity-derived cells (VLc): %s', len(_), VLc)
-    del keep, _
+    del _rois, _sizes, keep, _
 
     FLc = SLc + VLc
     Frois = Vrois.copy()
     Frois[Smask] = Srois[Smask] + VLc
     log.info('Fused anatomy- and activity-derived cells (FLc): %s', FLc)
 
-    Ftraces = np.empty((FLc, params.shape.Lt), np.float32)
-    Ftraces[:VLc,:]  = Vtraces
-    Ftraces[-SLc:,:] = Straces
+    Ftraces = np.concatenate((Vtraces, Straces), axis=0).astype(np.float32, copy=False)
 
     Lt, Lz, Ly, Lx = params.shape.unpack()
     log.info('Data joined (FLc, SLc, VLc, Lt, Lz, Ly, Lx): (%s, %s, %s, %s, %s, %s, %s)', FLc, SLc, VLc, Lt, Lz, Ly, Lx)

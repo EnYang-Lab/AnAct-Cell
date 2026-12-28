@@ -36,16 +36,18 @@ def run_topseg_on_plane(
     r     = mask_cell.shape[0] // 2
     data  = norm_uint16(img[z,:,:]) 
     padd  = np.pad(data, pad_width=r, mode='constant', constant_values=0)
-    cells = np.zeros(padd.shape, bool)
+    cells = np.zeros(padd.shape, np.int64)
 
     bin_mask = np.zeros(cells.shape, bool)
-    bin_mask[r:-r, r:-r] = True
+    nopad = (slice(r, r + data.shape[0]), slice(r, r + data.shape[1]))
+
+    bin_mask[nopad]      = True
     bin_mask[padd == 0]  = False
 
     peak_mask = bin_mask.copy()
     
     roi = 1
-    for i in range(np.max(data), np.min(data), -1):
+    for i in np.unique(data)[::-1]:
         stratum  = (padd == i).astype(np.uint8)
         stratum *= peak_mask
 
@@ -54,7 +56,7 @@ def run_topseg_on_plane(
 
             values = range(1, np.max(labels)+1)
             avgs = {
-                label: data[labels[r:-r, r:-r] == label].mean()
+                label: data[labels[nopad] == label].mean()
                 for label in values
             }
             ordered = sorted(values, key=lambda l: avgs[l], reverse=True)
@@ -74,8 +76,9 @@ def run_topseg_on_plane(
                         cells[cell]        = roi
                         bin_mask[cell]     = False
                         peak_mask[dilated] = False
+                        roi += 1
                         
-    rois = cells[r:-r, r:-r]
+    rois = cells[nopad]
     return rois, z
 
 def run_topseg(
@@ -149,13 +152,13 @@ def build_stat_on_plane(
         aspect_ratio = 2 * yrad / (0.01 + yrad + xrad)
         compact = calc_compact(mask)
 
-        if npix > min_size:
+        if npix >= minsize:
             stat.append({
                 'xpix':         xpix,
                 'ypix':         ypix,
                 'npix':         npix,
                 'lam':          lam,
-                'med':          np.array([xmed, ymed], dtype=np.float32),
+                'med':          np.array([ymed, xmed], dtype=np.float32),
                 'radius':       max(yrad, xrad),
                 'compact':      compact,
                 'footprint':    1.0,
@@ -180,7 +183,7 @@ def build_stat(
 
     jobs = client.map(pfxn, range(Lz))
     for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building stat.npy files')):
-        pass
+        job.result()
     return 
 
 def build_ops_on_plane(
@@ -193,6 +196,7 @@ def build_ops_on_plane(
 
     path = path / 'suite2p' / f'plane{z}'
 
+    ops                 = ops.copy()
     ops['save_path']    = path
     ops['ops_path']     = path / 'ops.npy'
     ops['reg_file']     = path / 'data.bin'
@@ -218,7 +222,7 @@ def build_ops(
 
     jobs = client.map(pfxn, range(Lz))
     for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building ops.npy files')):
-        pass
+        job.result()
     return 
 
 def run_suite2p_on_plane(
@@ -260,7 +264,7 @@ def run_suite2p_on_plane(
     ops = enhanced_mean_image(ops=ops)
     if not isinstance(ops['meanImgE'], np.ndarray):
         ops['meanImgE'] = ops['meanImg']
-    np.save(path / 'ops.npy', allow_pickle=True)
+    np.save(path / 'ops.npy', ops, allow_pickle=True)
     return
 
 def run_suite2p(
@@ -269,14 +273,11 @@ def run_suite2p(
     client: Client,
     ) -> None:
 
-    test = run_suite2p_on_plane(0, path=path)
-    raise Exception
-    input('cekaj')
     pfxn = partial(run_suite2p_on_plane, path=path)
 
     jobs = client.map(pfxn, range(Lz))
     for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Running Suite2p on planes')):
-        pass
+        job.result()
     stat, ops, F, Fneu, spks, _, _, _, _, _ = create_combined_fixed(str(path / 'suite2p'), save=True)
     return
 

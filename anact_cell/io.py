@@ -283,6 +283,28 @@ def load_suite2p_params(
     ops.update(updates)
     return params
 
+def load_reg_bin(
+    path: Path
+    ) -> tuple[list, tuple[int, int, int], int]:
+
+    dirs = natsorted(path.glob('plane[0-9]*'))
+    arrs = []
+    for _dir in dirs:
+        ops   = np.load(_dir / 'ops.npy', allow_pickle=True).item()
+        shape = (int(ops['Ly']), int(ops['Lx']))
+        Lt    = int(ops['nframes'])
+
+        arrs.append(
+            np.memmap(
+                ops['reg_file'],
+                dtype=np.int16,
+                mode='r',
+                shape=(Lt, *shape)
+            )
+        )
+
+    return arrs, shape, Lt
+
 def save_reg_file(
     t:           int,
     plane_paths: list,

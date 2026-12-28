@@ -33,8 +33,6 @@ def normalize(
         vmax = arr.max()
     if vmin == vmax:
         return np.zeros_like(arr, dtype=np.float32)
-        #log.error("Cannot normalize array where vmin equals vmax")
-        #raise ZeroDivisionError
 
     if clip:
         arr = np.clip(arr, vmin, vmax)
@@ -142,5 +140,5 @@ def prep_dir(
     elif not _dir.exists():
         log.error('Input directory does not exist')
         raise FileNotFoundError
-    return
+    return _dir
 
