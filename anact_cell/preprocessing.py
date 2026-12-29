@@ -17,8 +17,8 @@ from pathlib import Path
 from functools import partial
 from dask.distributed import as_completed
 
-from .io import read_file, read_dims, load_memmap, copy_to_memmap, delete_memmap, save_params
-from .utils import format_log, create_batches
+from .io import read_file, read_dims, load_memmap, copy_to_memmap, delete_memmap, save_params, load_mean
+from .utils import format_log, create_batches, prep_dir
 from .params import Params, DeconvolveParams
 from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE, REF_IMG_FILE, MICROSCOPES
 
@@ -38,6 +38,8 @@ def preprocess_data(
         log.info('Skipping preprocessing')
         return params
 
+    params.mean_img = load_mean(params)
+
     if params.microscope == MICROSCOPES.TWO_PHOTON:
         params = preprocess_2p_data(params)
     elif params.microscope == MICROSCOPES.ONE_PHOTON:
@@ -55,10 +57,11 @@ def preprocess_data(
 
 def scan_intensities(
     filepath: Path,
-    steps:    list[int]
+    steps:    list[int],
+    data_key: str
     ) -> tuple[list, list, list, list]:
 
-    data = read_file(filepath).ravel()
+    data = read_file(filepath, data_key).ravel()
     means, stdvs, hists, edges = [], [], [], []
 
     for n in range(len(steps)):
@@ -73,12 +76,13 @@ def scan_intensities(
 def batch_scan(
     filepaths: list[Path],
     steps:     list[int],
-    indices:   list[int]
+    indices:   list[int],
+    data_key:  str
     ) -> list:
 
     distributions = []
     for i in indices:
-        distributions.append(i, scan_intensities(filepaths[i], steps))
+        distributions.append(i, scan_intensities(filepaths[i], steps, data_key))
     return distributions
 
 def graph_distributions(
@@ -134,8 +138,8 @@ def find_clip_threshold(
     params: Params
     ) -> float:
 
-    files = sorted([f for f in params.input_dir if f.suffix == params.filetype])
-    Lz, Ly, Lx = read_dims(files[0])
+    files = sorted([f for f in params.reg_dir if f.suffix == params.filetype])
+    Lz, Ly, Lx = read_dims(files[0], params.reg_key)
     Lt = len(files)
     
     log.info('Building intensity distributions across %s frames', Lt)
@@ -172,7 +176,7 @@ def clip_background(
     ) -> None:
 
     if not (params.temp_dir / params.temp_file).exists():
-        copy_to_memmap(params)
+        copy_to_memmap(params, data_key=params.reg_key)
     mem = load_memmap(params, readonly=False)
 
     for t in tqdm(range(params.shape.Lt), desc=format_log('Clipping background per frame')):
@@ -189,7 +193,7 @@ def ref_from_memmap(
         return params.ref_img
 
     if not (params.temp_dir / params.temp_file).exists():
-        copy_to_memmap(params)
+        copy_to_memmap(params, data_key=params.reg_key)
     mem = load_memmap(params, readonly=False)
 
     log.info('Creating reference images')
@@ -256,8 +260,8 @@ def preprocess_2p_data(
 
     thresholding_params = params.preprocessing.thresholding_params
 
-    files   = sorted([f for f in params.input_dir if f.suffix == params.filetype])
-    pfxn    = partial(batch_scan, files=files, steps=thresholding_params.steps)
+    files   = sorted([f for f in params.reg_dir if f.suffix == params.filetype])
+    pfxn    = partial(batch_scan, files=files, steps=thresholding_params.steps, data_key=params.reg_key)
     batches = create_batches(range(len(files)), params.b_size)
 
     distributions = []

@@ -138,7 +138,7 @@ class DaskParams:
     def init_client(self):
         if self.client is None:
             if self.address is not None:
-                address = self.address if 'tcp://' in self.address else f'tcp://{address}'
+                address = self.address if 'tcp://' in self.address else f'tcp://{self.address}'
                 self.client = Client(address)
             else:
                 self.client = Client(
@@ -205,7 +205,6 @@ class Params:
     def validate(self):
         self.input_dir  = prep_dir(self.input_dir,  False)
         self.temp_dir   = prep_dir(self.temp_dir,   True)
-        self.reg_dir    = prep_dir(self.reg_dir,    True)
         self.output_dir = prep_dir(self.output_dir, True)
 
         if self.filetype not in EXTS.list():

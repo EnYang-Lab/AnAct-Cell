@@ -9,6 +9,7 @@ import cv2   as cv
 import numpy as np
 import scipy as sp
 
+from copy import copy
 from tqdm import tqdm
 from pathlib import Path
 from functools import partial
@@ -285,11 +286,12 @@ def run_suite2p_direct(
     params: Params
     ) -> None:
 
-    ops = params.anatomy.s2p_ops
+    ops = copy(params.anatomy.s2p_ops)
     ops['meanImg'] = params.ref_img
 
     ops = run_s2p(ops=ops)
     stat, ops, F, Fneu, spks, _, _, _, _, _ = create_combined_fixed(str(params.output_dir / 'suite2p'), save=True)
+    params.anatomy.s2p_ops.update(ops)
     return
 
 def update_ops(

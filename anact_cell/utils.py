@@ -135,10 +135,14 @@ def prep_dir(
 
     if isinstance(_dir, str):
         _dir = Path(_dir)
+    elif not isinstance(_dir, Path):
+        log.error('Directory must be a path: %s', _dir)
+        raise ValueError
+
     if mkdir:
-        _dir = _dir.mkdir(_dir, exist_ok=True)
+        _dir.mkdir(exist_ok=True)
     elif not _dir.exists():
-        log.error('Input directory does not exist')
+        log.error('Directory does not exist: %s', _dir)
         raise FileNotFoundError
     return _dir
 

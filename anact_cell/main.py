@@ -24,7 +24,7 @@ def run_pipeline(
     params.validate()
 
     try:
-        params.dask.init_client()
+        #params.dask.init_client()
         params.preset_tuning()
 
         log.info('Running pipeline with params:')

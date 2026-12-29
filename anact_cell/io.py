@@ -51,7 +51,7 @@ def read_npy(
     
 def read_file(
     filepath: Path,
-    data_key: str = 'data'
+    data_key: str
     ) -> np.ndarray:
 
     if not Path(filepath).exists():
@@ -71,7 +71,7 @@ def read_file(
 
 def read_dims(
     filepath: Path,
-    data_key: str = 'data'
+    data_key: str
     ) -> tuple:
 
     shape = read_file(filepath, data_key=data_key).shape
@@ -85,7 +85,7 @@ def read_dims(
 
 def copy_to_memmap(
     params:   Params,
-    data_key: str = 'data'
+    data_key: str
     ) -> None:
     
     params.temp_dir.mkdir(parents=True, exist_ok=True)
@@ -244,12 +244,12 @@ def load_voluseg_data(
     return rois, cell_traces, Lc
 
 def load_suite2p_params(
-    params:   Params,
-    data_key: str = 'data'
+    params:   Params
     ) -> Params:
 
     ops      = params.anatomy.s2p_ops
     data_dir = params.input_dir if params.reg_dir is None else params.reg_dir
+    data_key = params.reg_key if params.registered else params.data_key
     updates  = {
         'data_path':    [data_dir],
         'save_path0':   str(params.output_dir),
