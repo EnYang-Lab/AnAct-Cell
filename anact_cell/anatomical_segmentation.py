@@ -14,6 +14,7 @@ from tqdm import tqdm
 from pathlib import Path
 from functools import partial
 from dask.distributed import Client, as_completed
+from suite2p.io import h5py_to_binary
 from suite2p.run_s2p import run_s2p
 from suite2p.detection import detect
 from suite2p.extraction import enhanced_mean_image, preprocess, oasis, create_masks_and_extract
@@ -131,7 +132,7 @@ def build_stat_on_plane(
     min_size: int
     ) -> None:
 
-    path = path / 'suite2p' / f'plane{z}'
+    path = path / f'plane{z}'
     path.mkdir(exist_ok=True) 
 
     rois = rois[z,:,:]
@@ -153,7 +154,7 @@ def build_stat_on_plane(
         aspect_ratio = 2 * yrad / (0.01 + yrad + xrad)
         compact = calc_compact(mask)
 
-        if npix >= minsize:
+        if npix >= min_size:
             stat.append({
                 'xpix':         xpix,
                 'ypix':         ypix,
@@ -166,9 +167,10 @@ def build_stat_on_plane(
                 'aspect_ratio': aspect_ratio
             })
 
-    with open(path / 'stat.npy', 'wb') as file:
-        np.save(file, np.array(stat))
-        file.flush()
+    np.save(path / 'stat.npy', np.array(stat))
+    #with open(path / 'stat.npy', 'wb') as file:
+    #    np.save(file, np.array(stat))
+    #    file.flush()
     return
 
 def build_stat(
@@ -179,7 +181,8 @@ def build_stat(
     client:   Client
     ) -> None:
 
-    (path / 'suite2p').mkdir(exist_ok=True) 
+    path = path / 'suite2p'
+    path.mkdir(exist_ok=True) 
     pfxn = partial(build_stat_on_plane, path=path, rois=rois, min_size=min_size)
 
     jobs = client.map(pfxn, range(Lz))
@@ -197,13 +200,13 @@ def build_ops_on_plane(
 
     path = path / 'suite2p' / f'plane{z}'
 
-    ops                 = ops.copy()
-    ops['save_path']    = path
-    ops['ops_path']     = path / 'ops.npy'
-    ops['reg_file']     = path / 'data.bin'
+    ops['save_path']    = str(path)
+    ops['ops_path']     = str(path / 'ops.npy')
+    ops['reg_file']     = str(path / 'data.bin')
     ops['input_format'] = 'binary'
     ops['meanImg']      = mean_img[z,:,:]
     ops['nframes']      = Lt
+    ops['frame']        = z
 
     with open(path / 'ops.npy', 'wb') as file:
         np.save(file, ops)
@@ -219,7 +222,7 @@ def build_ops(
     client:   Client,
     ) -> None:
 
-    pfxn = partial(build_ops_on_plane, path=path, mean_img=mean_img, Lt=Lt, ops=ops)
+    pfxn = partial(build_ops_on_plane, path=path, mean_img=mean_img, Lt=Lt, ops=copy(ops))
 
     jobs = client.map(pfxn, range(Lz))
     for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Building ops.npy files')):
@@ -227,15 +230,18 @@ def build_ops(
     return 
 
 def run_suite2p_on_plane(
-    z:    int,
-    path: Path
+    z:          int,
+    output_dir: Path
     ) -> None:
 
-    path = path / 'suite2p' / f'plane{z}'
+    path = output_dir / 'suite2p' / f'plane{z}'
     ops  = np.load(path / 'ops.npy',  allow_pickle=True).item()
     stat = np.load(path / 'stat.npy', allow_pickle=True)
 
-    ops, stat = detect(ops)
+    ops['data_path']    = [str(path / 'data.bin')]
+    ops['input_format'] = 'binary'
+
+    #ops, stat = detect(ops)
     stat, F, Fneu, _, _ = create_masks_and_extract(ops=ops, stat=stat)
     np.save(path / 'stat.npy', stat)
     np.save(path / 'F.npy',    F)
@@ -251,11 +257,11 @@ def run_suite2p_on_plane(
         win_baseline=ops['win_baseline'],
         sig_baseline=ops['sig_baseline'],
         fs=ops['fs'],
-        prctile_baseline=ops['prctile_basline']
+        prctile_baseline=ops['prctile_baseline']
     )
 
     spks = oasis(
-        f=dF,
+        F=dF,
         batch_size=ops['batch_size'],
         tau=ops['tau'],
         fs=ops['fs']
@@ -269,21 +275,22 @@ def run_suite2p_on_plane(
     return
 
 def run_suite2p(
-    path:   Path,
-    Lz:     int,
-    client: Client,
+    input_dir:  Path,
+    output_dir: Path,
+    Lz:         int,
+    client:     Client,
     ) -> None:
 
-    pfxn = partial(run_suite2p_on_plane, path=path)
+    pfxn = partial(run_suite2p_on_plane, output_dir=output_dir)
 
     jobs = client.map(pfxn, range(Lz))
     for job in tqdm(as_completed(jobs), total=Lz, desc=format_log('Running Suite2p on planes')):
         job.result()
-    stat, ops, F, Fneu, spks, _, _, _, _, _ = create_combined_fixed(str(path / 'suite2p'), save=True)
+    stat, ops, F, Fneu, spks, _, _, _, _, _ = create_combined_fixed(str(output_dir / 'suite2p'), save=True)
     return
 
 def run_suite2p_direct(
-    params: Params
+    params:  Params
     ) -> None:
 
     ops = copy(params.anatomy.s2p_ops)
@@ -326,7 +333,10 @@ def segment_by_anatomy(
         anatomy_params.s2p_ops['reg_file'] = params.reg_dir
         build_ops(params.output_dir, params.mean_img, anatomy_params.s2p_ops, params.shape.Lz, params.shape.Lt, params.dask.client)
 
-        run_suite2p(params.output_dir, params.shape.Lz, params.dask.client)
+        log.info('Saving registered files to binary')
+        h5py_to_binary(copy(anatomy_params.s2p_ops))
+
+        run_suite2p(params.input_dir, params.output_dir, params.shape.Lz, params.dask.client)
     elif anatomy_params.method == ANATOMY_METHODS.CELLPOSE:
         run_suite2p_direct(params)
         

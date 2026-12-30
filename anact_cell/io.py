@@ -173,6 +173,7 @@ def load_mean(
         ds = params.activity['ds']
         if ds >= 1:
             mean = sp.ndimage.zoom(mean, (1,ds,ds), order=3)
+    log.info('Mean imgage is shaped like thus: %s', mean.shape)
     return mean
 
 def load_suite2p_data(
@@ -247,9 +248,12 @@ def load_suite2p_params(
     params:   Params
     ) -> Params:
 
-    ops      = params.anatomy.s2p_ops
-    data_dir = params.input_dir if params.reg_dir is None else params.reg_dir
-    data_key = params.reg_key if params.registered else params.data_key
+    ops       = params.anatomy.s2p_ops
+    data_dir  = params.input_dir if params.reg_dir is None else params.reg_dir
+
+    data_key  = params.reg_key if params.registered else params.data_key
+    file_type = 'h5'           if params.registered else params.filetype
+
     updates  = {
         'data_path':    [data_dir],
         'save_path0':   str(params.output_dir),
@@ -258,7 +262,7 @@ def load_suite2p_params(
         'ops_path':     str(params.output_dir),
 
         'h5py_key':     data_key,
-        'input_format': params.filetype,
+        'input_format': file_type,
 
         'delete_bin':       False,
         'combined':         False,

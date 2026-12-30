@@ -56,7 +56,6 @@ def register(
         params.reg_dir    = prep_dir(params.output_dir / 'volumes' / '0', mkdir=False)
         params.reg_key    = 'volume'
         params.activity   = voluseg_params
-        params.registered = True
     elif params.registration.registration_type == REGISTRATION_TYPES.PXC:
         params = load_suite2p_params(params)
         log.info('Registration parameters for Suite2p-powered PXC : %s', s2p_params)
@@ -66,13 +65,11 @@ def register(
         log.info('Saving registered movie')
         params.reg_dir = prep_dir(params.reg_dir, True)
         save_reg_files(params)
-
-        params.activity   = voluseg_params
-        params.registered = True
     else:
         log.error("Registration type '%s' not recognized", params.registration.registration_type)
         raise ValueError
 
+    params.registered = True
     save_params(params)
     return params
 
