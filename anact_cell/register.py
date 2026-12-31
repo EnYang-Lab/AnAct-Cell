@@ -4,6 +4,7 @@ Copyright © 2026 AndrejLozevski
 
 import logging
 
+from copy import copy
 from suite2p.run_s2p import run_s2p
 
 from .io import load_voluseg_params, load_suite2p_params, save_params, load_suite2p_params, save_reg_files
@@ -19,7 +20,7 @@ def register_pxc(
     ) -> Params:
 
     params  = load_suite2p_params(params)
-    ops     = params.anatomy.s2p_ops
+    ops     = copy(params.anatomy.s2p_ops)
     updates = {
         'do_registration': 2,
         'roidetect':       False,
@@ -35,7 +36,6 @@ def register(
     import voluseg
 
     params.dask.init_client()
-    params.reg_dir = params.output_dir / 'volumes' / '0'
     if params.registered and params.skip_completed:
         log.info('Skipping registration')
         return params
@@ -58,8 +58,6 @@ def register(
         params.activity   = voluseg_params
     elif params.registration.registration_type == REGISTRATION_TYPES.PXC:
         params = load_suite2p_params(params)
-        log.info('Registration parameters for Suite2p-powered PXC : %s', s2p_params)
-
         register_pxc(params)
 
         log.info('Saving registered movie')

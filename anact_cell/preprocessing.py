@@ -17,10 +17,10 @@ from pathlib import Path
 from functools import partial
 from dask.distributed import as_completed
 
-from .io import read_file, read_dims, load_memmap, copy_to_memmap, delete_memmap, save_params, load_mean
-from .utils import format_log, create_batches, prep_dir
+from .io import read_file, read_dims, load_memmap, copy_to_memmap, delete_memmap, save_params, load_mean, TIF3D, TIF4D
+from .utils import format_log, create_batches, prep_dir, safe_input
 from .params import Params, DeconvolveParams
-from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE, REF_IMG_FILE, MICROSCOPES
+from .constants import RASTERIZED_HEATMAP_FILE, POTENTIAL_MASKS_FILE, SELECTED_MASK_FILE, REF_IMG_FILE, MICROSCOPES, EXTS
 
 log = logging.getLogger(__name__)
 
@@ -74,15 +74,15 @@ def scan_intensities(
     return means, stdvs, hists, edges
 
 def batch_scan(
+    indices:   list[int],
     filepaths: list[Path],
     steps:     list[int],
-    indices:   list[int],
     data_key:  str
     ) -> list:
 
     distributions = []
     for i in indices:
-        distributions.append(i, scan_intensities(filepaths[i], steps, data_key))
+        distributions.append((i, scan_intensities(filepaths[i], steps, data_key)))
     return distributions
 
 def graph_distributions(
@@ -90,13 +90,15 @@ def graph_distributions(
         params: Params
     ) -> None:
 
-    thresholding_params = params.preprocessing.thresholding_params
+    thresholding_params = params.preprocessing.thresholding
+
+    Lt = len(distributions)
 
     plt.figure()
     for i in range(len(thresholding_params.steps)):
         means = [d[0][i] for d in distributions]
         stdvs = [d[1][i] for d in distributions]
-        hists = [d[2][i] for d in distributions]
+        hists = np.array([d[2][i] for d in distributions])
         edges = distributions[0][3][i]
 
         plt.subplot(3, 2, i+1)
@@ -105,7 +107,7 @@ def graph_distributions(
             aspect='auto',
             cmap='inferno',
             origin='upper',
-            interpolator='nearest',
+            interpolation='nearest',
             extent=[edges[0], edges[1], 0, Lt],
             norm=mpl.colors.LogNorm(vmin=1, vmax=hists.max())
         )
@@ -123,48 +125,45 @@ def graph_distributions(
                     markers,
                     np.arange(Lt) + 0.5,
                     color='green',
-                    marker='-',
+                    marker='_',
                     s=0.25,
-                    edgecolor='none',
                     alpha=0.25*thresholding_params.thresholds[j]
                 )
 
         plt.suptitle('Rasterized Intensity Heatmap of Pixel Intensities Across Frames')
         plt.tight_layout()
-        plt.savefig(params.ouput_dir / RASTERIZED_HEATMAP_FILE, dpi=600)
+        plt.savefig(params.output_dir / RASTERIZED_HEATMAP_FILE, dpi=600)
     return
 
 def find_clip_threshold(
     params: Params
     ) -> float:
 
-    files = sorted([f for f in params.reg_dir if f.suffix == params.filetype])
+    if params.filetype in (EXTS.H5, EXTS.HDF5):
+        files = sorted([f for f in params.reg_dir.iterdir() if f.suffix[1:] in (EXTS.H5, EXTS.HDF5)])
+    else:
+        files = sorted([f for f in params.reg_dir.iterdir() if f.suffix[1:] == params.filetype])
     Lz, Ly, Lx = read_dims(files[0], params.reg_key)
     Lt = len(files)
     
     log.info('Building intensity distributions across %s frames', Lt)
-    q, r = divmod(Lt, params.b_size)
-    Lb = q + 1 if r > 0 else q
-    batches = [range(b*params.b_size, min((b+1)*params.b_size, Lt)) for b in range(Lb)]
-    pfxn = partial(batch_scan,
+    batches = create_batches(range(Lt), params.b_size)
+    pfxn = partial(
+        batch_scan,
         filepaths=files,
-        steps=params.steps
+        steps=params.preprocessing.thresholding.steps,
+        data_key=params.reg_key
     )
 
     distributions = []
-    cntx = mp.get_context('spawn')
-    with cntx.Pool(processes=params.n_workers) as pool:
-        for batch in tqdm(
-            pool.imap_unordered(pfxn, [batches[b] for b in range(Lb)]),
-            desc=format_log('Scanning frames'),
-            total=Lb
-        ):
-            distributions.extend(batch)
+    jobs = params.dask.client.map(pfxn, batches)
+    for job in tqdm(as_completed(jobs), total=len(batches), desc=format_log('Scanning images')):
+        distributions.extend(job.result())
     distributions = [d[1] for d in sorted(distributions, key=lambda d: d[0])]
 
-    log.info('Building intensity distribution graph', Lt)
+    log.info('Graphing intensity distribution graph')
     graph_distributions(distributions, params)
-    log.info('Rasterized intensity heatmap saved to %s. Check before selecting multiplier', params.out_dir / RASTERIZED_HEATMAP_FILE)
+    log.info('Rasterized intensity heatmap saved to %s. Check before selecting multiplier', params.output_dir / RASTERIZED_HEATMAP_FILE)
 
     threshold = safe_input('Select a number of standard deviations to remove: ', float)
     log.info('User selected %.3f standard deviations as threshold', threshold)
@@ -176,7 +175,7 @@ def clip_background(
     ) -> None:
 
     if not (params.temp_dir / params.temp_file).exists():
-        copy_to_memmap(params, data_key=params.reg_key)
+        copy_to_memmap(params)
     mem = load_memmap(params, readonly=False)
 
     for t in tqdm(range(params.shape.Lt), desc=format_log('Clipping background per frame')):
@@ -199,8 +198,8 @@ def ref_from_memmap(
     log.info('Creating reference images')
     ref_img = np.mean(mem[:], axis=0).astype(np.float32)
 
-    params.ops['meanImg'] = ref_img
-    params.ops['refImg'] = ref_img
+    params.anatomy.s2p_ops['meanImg'] = ref_img
+    params.anatomy.s2p_ops['refImg'] = ref_img
     params.ref_img = ref_img
     return params
 
@@ -222,9 +221,9 @@ def find_mask_index(
     for i in range(100):
         threshold = ref_img.min() + (i * 0.1 * step)
         mask = (ref_img >= threshold)
-        mask = ski.morphology.remove_small_objects(mask, max_size=params.anatomy.min_size - 1)
+        mask = ski.morphology.remove_small_objects(mask, min_size=params.anatomy.min_size - 1)
         masks[i,:,:,:] = mask
-    tf.imwrite(params.out_dir / POTENTIAL_MASKS_FILE, masks*255, **TIF4D)
+    tf.imwrite(params.output_dir / POTENTIAL_MASKS_FILE, masks*255, **TIF4D)
     log.info('Potential masks array saved to %s. Check before selecting a mask', POTENTIAL_MASKS_FILE)
 
     mask_indx = safe_input('Select the mask by index (starting from 0): ', int)
@@ -239,41 +238,33 @@ def mask_background(
     if isinstance(params.ref_img, np.ndarray) and params.skip_completed:
         ref_img = params.ref_img
     else:
-        ref_img = average_img_from_memmap(params)
+        ref_img = ref_from_memmap(params)
 
     threshold = ref_img.min() + (mask_indx * 0.1 * ref_img.std())
     mask = (ref_img >= threshold)
-    tf.imwrite(params.out_dir / SELECTED_MASK_FILE, mask.astype(np.uint8)*255, **TIF3D)
+    tf.imwrite(params.output_dir / SELECTED_MASK_FILE, mask.astype(np.uint8)*255, **TIF3D)
 
-    ref_img[~mask] = np.min(ref_img[mask])
-    tf.imwrite(params.out_dir / REF_IMG_FILE, ref_img, **TIF3D)
+    if not np.sum(mask) == ref_img.size:
+        ref_img[~mask] = np.min(ref_img[mask])
+    tf.imwrite(params.output_dir / REF_IMG_FILE, ref_img, **TIF3D)
 
-    params.ops['meanImg'] = ref_img
-    params.ops['refImg']  = ref_img
-    params.ref_img        = ref_img
-    params.mask_img       = mask
+    params.anatomy.s2p_ops['meanImg'] = ref_img
+    params.anatomy.s2p_ops['refImg']  = ref_img
+
+    params.ref_img  = ref_img
+    params.mask_img = mask
     return params
 
 def preprocess_2p_data(
-    parmas: Params
+    params: Params
     ) -> Params:
 
-    thresholding_params = params.preprocessing.thresholding_params
-
-    files   = sorted([f for f in params.reg_dir if f.suffix == params.filetype])
-    pfxn    = partial(batch_scan, files=files, steps=thresholding_params.steps, data_key=params.reg_key)
-    batches = create_batches(range(len(files)), params.b_size)
-
-    distributions = []
-    jobs = params.dask.client.map(pfxn, batches)
-    for job in tqdm(as_completed(jobs), total=len(batches), desc=format_log('Scanning images')):
-        distributions.extend(job.result())
-    graph_distributions(distributions, params)
+    thresholding_params = params.preprocessing.thresholding
 
     clip_threshold = find_clip_threshold(params)
     clip_background(clip_threshold, params)
 
-    params = average_img_from_memmap(params)
+    params = ref_from_memmap(params)
     index  = find_mask_index(params)
     params = mask_background(index, params)
 
@@ -282,7 +273,7 @@ def preprocess_2p_data(
     return params
 
 ####################################################################################################
-#   Functions for One-Photon Microscopy Data
+#   One-Photon Microscopy Data
 ####################################################################################################
 
 def create_psf(

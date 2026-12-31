@@ -26,6 +26,10 @@ from .constants import EXTS, REGISTRATION_TYPES, ANATOMY_METHODS
 log = logging.getLogger(__name__)
 
 
+TIF2D = {'imagej': True, 'metadata': {'axes': 'YX'}}
+TIF3D = {'imagej': True, 'metadata': {'axes': 'ZYX'}}
+TIF4D = {'imagej': True, 'metadata': {'axes': 'TZYX'}}
+
 def read_h5(
     filepath: Path,
     data_key: str
@@ -84,26 +88,30 @@ def read_dims(
     raise ValueError
 
 def copy_to_memmap(
-    params:   Params,
-    data_key: str
+    params: Params
     ) -> None:
     
-    params.temp_dir.mkdir(parents=True, exist_ok=True)
-    mem = np.memmap(params.temp_dir / params.temp_file, mode='w+', shape=params.shape.unpack(), dtype=params.data_dtype)
+    filetype = EXTS.HDF5  if params.registration.registration_type == REGISTRATION_TYPES.ANTS else EXTS.H5
+    dtype    = np.float32 if params.registration.registration_type == REGISTRATION_TYPES.ANTS else np.int16
 
-    files = sorted([file for file in params.input_dir.iterdir() if file.suffix[1:] == params.filetype])
-    for i, file in tqdm(enumerate(files), desc=format_log('Copying files to memory-mapped file')):
-        mem[i,:,:,:] = read_file(file, data_key)
+    params.temp_dir.mkdir(parents=True, exist_ok=True)
+    mem = np.memmap(params.temp_dir / params.temp_file, mode='w+', shape=params.shape.unpack(), dtype=dtype)
+
+    files = sorted([file for file in params.reg_dir.iterdir() if file.suffix[1:] == filetype])
+    for i, file in tqdm(enumerate(files), total=len(files), desc=format_log('Copying files to memory-mapped file')):
+        mem[i,:,:,:] = read_file(file, params.reg_key)
     del mem
     return 
 
 def load_memmap(
-    params: Params,
-    readonly=True
+    params:    Params,
+    readonly:  bool = True
     ) -> np.memmap:
 
+    dtype = np.float32 if params.registration.registration_type == REGISTRATION_TYPES.ANTS else np.int16
+
     mode = 'r' if readonly else 'r+'
-    mem = np.memmap(params.temp_dir / params.temp_file, mode=mode, shape=params.shape.unpack(), dtype=params.data_dtype)
+    mem = np.memmap(params.temp_dir / params.temp_file, mode=mode, shape=params.shape.unpack(), dtype=dtype)
     return mem
 
 def delete_memmap(
@@ -249,13 +257,12 @@ def load_suite2p_params(
     ) -> Params:
 
     ops       = params.anatomy.s2p_ops
-    data_dir  = params.input_dir if params.reg_dir is None else params.reg_dir
-
+    data_dir  = params.reg_dir if params.registered else params.input_dir
     data_key  = params.reg_key if params.registered else params.data_key
     file_type = 'h5'           if params.registered else params.filetype
 
     updates  = {
-        'data_path':    [data_dir],
+        'data_path':    [str(data_dir)],
         'save_path0':   str(params.output_dir),
         'fast_disk':    str(params.output_dir),
         'reg_file':     str(params.output_dir),
@@ -325,7 +332,7 @@ def save_reg_file(
 
     reg_dir.mkdir(parents=True, exist_ok=True)
     filepath = reg_dir / f'img_{t:05d}.h5'
-    with hp.File(filepath, 'w+') as file:
+    with hp.File(filepath, 'w') as file:
         file.create_dataset(reg_key, data=img)
     return
 
@@ -358,7 +365,7 @@ def load_voluseg_params(
     ) -> dict:
     import voluseg
 
-    data_dir = params.input_dir if params.registration.registration_type == REGISTRATION_TYPES.ANTS else params.reg_dir
+    data_dir  = params.reg_dir if params.registered else params.input_dir
     reg_level = params.registration.registration_level if params.registration.registration_type == REGISTRATION_TYPES.ANTS else 'none'
     save_vols = True if params.registration.registration_type == REGISTRATION_TYPES.ANTS else False
     padding = params.registration.planes_pad if params.registration.registration_type == REGISTRATION_TYPES.ANTS else 0
