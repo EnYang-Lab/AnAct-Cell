@@ -65,7 +65,7 @@ if __name__ == '__main__':
 See `anact/params.py` for a list of available parameters.
 
 ## Citation
-If you use AnAct-Cell in your research, cite the accompanying preprint:
+If you use AnAct-Cell in your research, cite the accompanying preprint:  
 Lozevski AY, Zhang J, Nguyen M, Chu Z, Miller A, Yao S, Moonjeli TP, Mehra M, Hige T, Kato HK, Rubinov M, Yang E. AnAct-Cell: an integrated framework fusing anatomy and activity for neural signal extraction across imaging modalities [preprint]. bioRxiv. 2026. doi:10.64898/2026.12.24.774063.
 
 ## License
